@@ -298,6 +298,9 @@ input:focus, select:focus, textarea:focus {
 
 /* Radar */
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; }
+.toolbar-stack { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+.toolbar-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.source-row { justify-content: flex-start; padding-top: 8px; border-top: 1px solid var(--border); }
 .filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip-btn {
   background: var(--surface-alt); border: 1px solid var(--border);

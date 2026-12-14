@@ -34,6 +34,7 @@ from src.db import (
     delete_opportunity,
     get_dashboard_stats,
     get_opportunity,
+    get_source_counts,
     init_db,
     list_opportunities,
     update_opportunity,
@@ -301,15 +302,18 @@ def serve_draft_file(filename: str):
 @app.get("/api/opportunities")
 def api_list_opportunities():
     status = request.args.get("status", "tumu")
+    source = request.args.get("source", "tumu")
     search = request.args.get("search", "")
     settings = load_settings(mask_secrets=True)
     items = list_opportunities(
         status=status,
+        source=source,
         search=search,
         followup_days=settings.get("followup_days", 3),
     )
     stats = get_dashboard_stats(followup_days=settings.get("followup_days", 3))
-    return jsonify({"items": items, "stats": stats})
+    source_counts = get_source_counts()
+    return jsonify({"items": items, "stats": stats, "source_counts": source_counts})
 
 
 @app.post("/api/opportunities/scan")

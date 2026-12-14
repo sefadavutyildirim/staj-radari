@@ -694,13 +694,13 @@ def search_teknopark_companies(
             results.append(
                 {
                     "company_name": entry["company_name"],
-                    "title": f"{kw_label.title()} / Zorunlu Staj Başvurusu",
+                    "title": f"{kw_label.title()} / Doğrudan Staj Başvurusu",
                     "source": "teknopark",
-                    "url": entry["website"],
+                    "url": "",
                     "website": entry["website"],
                     "location": entry["location"],
                     "work_mode": "Yüz yüze / Hibrit",
-                    "description": f"Doğrudan İK staj başvurusu önerisi. Çalışma alanları: {entry['tags']}.",
+                    "description": f"Açık ilan değil; İstanbul teknopark/teknoloji ekosisteminde doğrudan İK e-postasına staj başvurusu için önerilen şirket. Çalışma alanları: {entry['tags']}.",
                     "company_type": entry["company_type"],
                 }
             )

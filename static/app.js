@@ -4,7 +4,9 @@ const state = {
   stats: {},
   cvAudit: {},
   opportunities: [],
+  sourceCounts: {},
   activeStatusFilter: "tumu",
+  activeSourceFilter: "tumu",
   modalOpp: null,
   modalIsFollowup: false,
   modalEmlFilename: "",
@@ -396,14 +398,52 @@ document.getElementById("btnGenMasterCv").addEventListener("click", async () => 
 
 // ----------------- 3. İLAN & ŞİRKET RADARI -----------------
 
+const SOURCE_LABELS = {
+  linkedin: "LinkedIn",
+  teknopark: "Teknopark (Doğrudan İK)",
+  youthall: "Youthall",
+  techcareer: "Techcareer",
+  "eleman.net": "Eleman.net",
+  yenibiris: "Yenibiriş",
+  "remotive/global": "Global / Uzaktan",
+  indeed: "Indeed",
+  glassdoor: "Glassdoor",
+  google: "Google Jobs",
+  manuel: "Manuel",
+};
+
 async function loadOpportunities() {
   const q = encodeURIComponent(document.getElementById("radarSearch").value.trim());
   const st = encodeURIComponent(state.activeStatusFilter);
-  const res = await api(`/api/opportunities?status=${st}&search=${q}`);
+  const src = encodeURIComponent(state.activeSourceFilter);
+  const res = await api(`/api/opportunities?status=${st}&source=${src}&search=${q}`);
   state.opportunities = res.items || [];
   state.stats = res.stats || state.stats;
+  state.sourceCounts = res.source_counts || {};
   renderDashboard();
+  renderSourceFilterCounts();
   renderOpportunities();
+}
+
+function renderSourceFilterCounts() {
+  const sc = state.sourceCounts || {};
+  const totalAll = Object.values(sc).reduce((a, b) => a + b, 0);
+  const baseLabels = {
+    tumu: "Tüm Kaynaklar",
+    linkedin: "LinkedIn",
+    teknopark: "Teknopark (Doğrudan İK)",
+    youthall: "Youthall",
+    techcareer: "Techcareer",
+    "eleman.net": "Eleman.net",
+    yenibiris: "Yenibiriş",
+    global: "Indeed / Global",
+    manuel: "Manuel",
+  };
+  document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((b) => {
+    const key = b.dataset.source;
+    const cnt = key === "tumu" ? totalAll : (sc[key] || 0);
+    b.textContent = cnt > 0 ? `${baseLabels[key] || key} (${cnt})` : (baseLabels[key] || key);
+  });
 }
 
 function renderOpportunities() {
@@ -434,6 +474,14 @@ function renderOpportunities() {
         .map(([k, lbl]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${lbl}</option>`)
         .join("");
 
+      const sourceLabel = SOURCE_LABELS[o.source] || o.source || "Kaynak";
+      const isDirectCompany = o.source === "teknopark" || (!o.url && o.website);
+      const listingLinkHtml = isDirectCompany
+        ? `<span class="badge guess">Doğrudan İK Başvurusu (Açık ilan değil)</span>`
+        : (o.url && /^https?:\/\//i.test(o.url)
+            ? ` · <a href="${safeUrl(o.url)}" target="_blank" rel="noopener"><strong>${esc(sourceLabel)} İlanını Aç</strong></a>`
+            : "");
+
       return `
       <article class="opp-card ${cardCls}">
         <div class="opp-top">
@@ -443,7 +491,7 @@ function renderOpportunities() {
           </div>
           <div class="badge-row">
             <span class="badge ${scoreCls}">Puan: ${Number(o.score || 0).toFixed(1)} / 5</span>
-            <span class="badge source">${esc(o.source)}</span>
+            <span class="badge source">${esc(sourceLabel)}</span>
             ${o.company_type ? `<span class="badge">${esc(o.company_type)}</span>` : ""}
             ${o.custom_cv_path ? `<a class="badge mx-ok" href="/files/cv/${esc(o.custom_cv_path)}?download=1">Özel CV Hazır</a>` : ""}
           </div>
@@ -454,8 +502,8 @@ function renderOpportunities() {
         <div class="opp-email-bar">
           <div>
             <span>E-Posta: ${emailSummary}</span>
-            ${o.website && /^https?:\/\//i.test(o.website) ? ` · <a href="${safeUrl(o.website)}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ""}
-            ${o.url && /^https?:\/\//i.test(o.url) ? ` · <a href="${safeUrl(o.url)}" target="_blank" rel="noopener">İlanı Aç</a>` : ""}
+            ${o.website && /^https?:\/\//i.test(o.website) ? ` · <a href="${safeUrl(o.website)}" target="_blank" rel="noopener">Şirket Sitesi</a>` : ""}
+            ${listingLinkHtml}
           </div>
           ${o.reply_snippet ? `<div class="badge mx-ok">Yanıt: ${esc(o.reply_snippet)}</div>` : ""}
         </div>
@@ -547,6 +595,15 @@ document.querySelectorAll("#statusFilterTabs .chip-btn").forEach((b) => {
     document.querySelectorAll("#statusFilterTabs .chip-btn").forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
     state.activeStatusFilter = b.dataset.status;
+    loadOpportunities();
+  });
+});
+
+document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((b) => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    state.activeSourceFilter = b.dataset.source;
     loadOpportunities();
   });
 });

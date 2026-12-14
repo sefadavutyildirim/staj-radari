@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
   <div class="app-shell">
@@ -331,17 +331,33 @@
           </div>
         </div>
 
-        <div class="toolbar card mt-16">
-          <div class="filter-tabs" id="statusFilterTabs">
-            <button class="chip-btn active" data-status="tumu">Tümü</button>
-            <button class="chip-btn" data-status="yeni">Yeni</button>
-            <button class="chip-btn" data-status="taslak">Taslak Hazır</button>
-            <button class="chip-btn" data-status="gonderildi">Gönderildi</button>
-            <button class="chip-btn warn" data-status="takip_gerekli">Takip Gerekli (3+ gün)</button>
-            <button class="chip-btn success" data-status="yanit_geldi">Yanıt Geldi</button>
-            <button class="chip-btn success" data-status="mulakat">Mülakat</button>
+        <div class="toolbar-stack card mt-16">
+          <div class="toolbar-row">
+            <div class="filter-tabs" id="statusFilterTabs">
+              <button class="chip-btn active" data-status="tumu">Tümü</button>
+              <button class="chip-btn" data-status="yeni">Yeni</button>
+              <button class="chip-btn" data-status="taslak">Taslak Hazır</button>
+              <button class="chip-btn" data-status="gonderildi">Gönderildi</button>
+              <button class="chip-btn warn" data-status="takip_gerekli">Takip Gerekli (3+ gün)</button>
+              <button class="chip-btn success" data-status="yanit_geldi">Yanıt Geldi</button>
+              <button class="chip-btn success" data-status="mulakat">Mülakat</button>
+            </div>
+            <input type="search" id="radarSearch" class="search-input" placeholder="Şirket, pozisyon veya e-posta ara...">
           </div>
-          <input type="search" id="radarSearch" class="search-input" placeholder="Şirket, pozisyon veya e-posta ara...">
+          <div class="toolbar-row source-row">
+            <span class="small muted" style="font-weight:600">Kaynak:</span>
+            <div class="filter-tabs" id="sourceFilterTabs">
+              <button class="chip-btn active" data-source="tumu">Tüm Kaynaklar</button>
+              <button class="chip-btn" data-source="linkedin">LinkedIn</button>
+              <button class="chip-btn" data-source="teknopark">Teknopark (Doğrudan İK)</button>
+              <button class="chip-btn" data-source="youthall">Youthall</button>
+              <button class="chip-btn" data-source="techcareer">Techcareer</button>
+              <button class="chip-btn" data-source="eleman.net">Eleman.net</button>
+              <button class="chip-btn" data-source="yenibiris">Yenibiriş</button>
+              <button class="chip-btn" data-source="global">Indeed / Global</button>
+              <button class="chip-btn" data-source="manuel">Manuel</button>
+            </div>
+          </div>
         </div>
 
         <div id="opportunitiesList" class="opp-list"></div>
@@ -571,6 +587,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

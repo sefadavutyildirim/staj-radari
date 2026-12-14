@@ -226,6 +226,7 @@ def delete_opportunity(opp_id: int) -> bool:
 
 def list_opportunities(
     status: str | None = None,
+    source: str | None = None,
     search: str | None = None,
     followup_days: int = 3,
 ) -> list[dict[str, Any]]:
@@ -237,6 +238,12 @@ def list_opportunities(
     if status and status != "tumu":
         query += " AND status = ?"
         params.append(status)
+    if source and source != "tumu":
+        if source == "global":
+            query += " AND source IN ('indeed', 'glassdoor', 'google', 'remotive/global', 'indeed/global')"
+        else:
+            query += " AND source = ?"
+            params.append(source)
     if search:
         like = f"%{search.strip()}%"
         query += " AND (company_name LIKE ? OR title LIKE ? OR location LIKE ? OR selected_email LIKE ?)"
@@ -246,6 +253,19 @@ def list_opportunities(
     with _connect() as conn:
         rows = conn.execute(query, params).fetchall()
         return [_row_to_dict(r) for r in rows]
+
+
+def get_source_counts() -> dict[str, int]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT source, COUNT(*) AS cnt FROM opportunities GROUP BY source").fetchall()
+    counts: dict[str, int] = {}
+    for r in rows:
+        src = (r["source"] or "manuel").lower()
+        if src in ("indeed", "glassdoor", "google", "remotive/global", "indeed/global"):
+            counts["global"] = counts.get("global", 0) + int(r["cnt"])
+        else:
+            counts[src] = counts.get(src, 0) + int(r["cnt"])
+    return counts
 
 
 def refresh_followup_statuses(followup_days: int = 3) -> int:
