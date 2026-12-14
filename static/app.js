@@ -3,6 +3,8 @@ const state = {
   settings: {},
   stats: {},
   cvAudit: {},
+  allCities: [],
+  selectedCities: [],
   opportunities: [],
   sourceCounts: {},
   activeStatusFilter: "tumu",
@@ -81,7 +83,9 @@ async function bootstrap() {
   state.settings = data.settings;
   state.stats = data.stats;
   state.cvAudit = data.cv_audit;
+  state.allCities = data.all_cities || [];
 
+  initCityPicker();
   renderDashboard();
   fillProfileForm();
   renderCvCenter();
@@ -173,18 +177,84 @@ document.getElementById("btnUploadCv").addEventListener("click", async (ev) => {
   }
 });
 
+async function loadModelsIntoSelect(selectId, hintId, provider, apiKey, currentModel = "") {
+  const sel = document.getElementById(selectId);
+  const hint = document.getElementById(hintId);
+  if (!sel) return;
+  if (!provider || provider === "none") {
+    sel.innerHTML = `<option value="">Dahili ücretsiz motor (model gerekmez)</option>`;
+    if (hint) hint.textContent = "";
+    return;
+  }
+  sel.innerHTML = `<option value="">Modeller yükleniyor...</option>`;
+  try {
+    const res = await api("/api/ai/models", {
+      method: "POST",
+      body: {
+        ai_provider: provider,
+        ai_api_key: apiKey || "",
+        ollama_url: (document.querySelector('#settingsForm [name="ollama_url"]')?.value || "http://127.0.0.1:11434").trim(),
+      },
+    });
+    const models = res.models || [];
+    if (!models.length) {
+      sel.innerHTML = `<option value="">Uygun model bulunamadı</option>`;
+      if (hint) hint.textContent = "";
+      return;
+    }
+    sel.innerHTML = models
+      .map((m) => `<option value="${esc(m.id)}">${esc(m.label || m.id)}</option>`)
+      .join("");
+    if (currentModel && models.some((m) => m.id === currentModel)) {
+      sel.value = currentModel;
+    } else {
+      const rec = models.find((m) => m.recommended) || models[0];
+      if (rec) sel.value = rec.id;
+    }
+    if (hint) {
+      hint.textContent = res.live ? "(Hesabından canlı doğrulandı)" : "(Bu iş için önerilen modeller)";
+    }
+  } catch (err) {
+    sel.innerHTML = `<option value="">Model listesi alınamadı</option>`;
+    if (hint) hint.textContent = "";
+  }
+}
+
+document.getElementById("quickAiProvider").addEventListener("change", () => {
+  loadModelsIntoSelect(
+    "quickAiModelSelect",
+    "quickModelHint",
+    document.getElementById("quickAiProvider").value,
+    document.getElementById("quickAiKey").value.trim()
+  );
+});
+document.getElementById("quickAiKey").addEventListener("change", () => {
+  const prov = document.getElementById("quickAiProvider").value;
+  if (prov && prov !== "none") {
+    loadModelsIntoSelect("quickAiModelSelect", "quickModelHint", prov, document.getElementById("quickAiKey").value.trim());
+  }
+});
+document.getElementById("btnQuickFetchModels").addEventListener("click", () => {
+  loadModelsIntoSelect(
+    "quickAiModelSelect",
+    "quickModelHint",
+    document.getElementById("quickAiProvider").value,
+    document.getElementById("quickAiKey").value.trim()
+  );
+});
+
 document.getElementById("btnQuickSaveAi").addEventListener("click", async () => {
   const payload = {
     ai_provider: document.getElementById("quickAiProvider").value,
     ai_api_key: document.getElementById("quickAiKey").value.trim(),
-    ai_model: document.getElementById("quickAiModel").value.trim(),
+    ai_model: document.getElementById("quickAiModelSelect").value.trim(),
   };
   const res = await api("/api/settings", { method: "POST", body: payload });
   state.settings = res.settings;
   document.getElementById("quickAiKey").value = "";
   fillSettingsForm();
   renderDashboard();
-  showToast("Yapay zeka ayarı kaydedildi. Artık CV yüklediğinde veya öneri yenilediğinde yapay zeka devrede olacak.", "success");
+  showToast("Yapay zeka ve model ayarı kaydedildi.", "success");
 });
 
 // ----------------- 2. PROFİL & AI ÖNERİLERİ -----------------
@@ -215,20 +285,98 @@ const EXP_FIELDS = [
   { key: "desc", placeholder: "Katkı ve dönem (Örn: 2025-2026)" },
 ];
 
+function initCityPicker() {
+  const sel = document.getElementById("cityPickerSelect");
+  if (!sel || !state.allCities.length) return;
+  sel.innerHTML = state.allCities.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+}
+
+function renderSelectedCities() {
+  const wrap = document.getElementById("selectedCitiesPills");
+  const badge = document.getElementById("cityCountBadge");
+  const list = state.selectedCities || [];
+  badge.textContent = `${list.length} / 5 seçili`;
+  if (!list.length) {
+    wrap.innerHTML = `<span class="small muted">Henüz il seçilmedi (en fazla 5 il seçebilirsin).</span>`;
+    return;
+  }
+  wrap.innerHTML = list
+    .map(
+      (city) =>
+        `<span class="city-chip">${esc(city)} <button type="button" data-city="${esc(city)}" onclick="removeSelectedCity(this.dataset.city)" title="Kaldır">×</button></span>`
+    )
+    .join("");
+}
+
+window.removeSelectedCity = function (city) {
+  state.selectedCities = state.selectedCities.filter((c) => c !== city);
+  renderSelectedCities();
+};
+
+document.getElementById("btnAddCity").addEventListener("click", () => {
+  const sel = document.getElementById("cityPickerSelect");
+  const chosen = sel.value;
+  if (!chosen) return;
+  if (state.selectedCities.includes(chosen)) {
+    return showToast(`${chosen} zaten seçili.`, "info");
+  }
+  if (state.selectedCities.length >= 5) {
+    return showToast("En fazla 5 il seçebilirsin. Yeni eklemek için birini kaldır.", "error");
+  }
+  state.selectedCities.push(chosen);
+  renderSelectedCities();
+});
+
+document.getElementById("btnApplyAiInstructions").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  const statusEl = document.getElementById("aiInstructionsStatus");
+  const replyBox = document.getElementById("aiCustomReplyBox");
+  const instructions = document.getElementById("aiInstructionsInput").value.trim();
+
+  btn.disabled = true;
+  statusEl.textContent = "Kaydediliyor ve yapay zekaya uygulanıyor...";
+  try {
+    const res = await api("/api/ai/apply-instructions", {
+      method: "POST",
+      body: { ai_instructions: instructions },
+    });
+    if (res.profile) state.profile = res.profile;
+    if (res.cv_audit) state.cvAudit = res.cv_audit;
+    renderCvCenter();
+    await loadOpportunities();
+    statusEl.textContent = "";
+    showToast(res.message, "success");
+    if (res.ai_reply) {
+      replyBox.textContent = `Yapay Zeka Değerlendirmesi:\n${res.ai_reply}`;
+      replyBox.classList.remove("hidden");
+    } else {
+      replyBox.classList.add("hidden");
+    }
+  } catch (err) {
+    statusEl.textContent = "";
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function fillProfileForm() {
   const form = document.getElementById("profileForm");
   const p = state.profile || {};
   const simpleFields = [
     "full_name", "email", "phone", "linkedin", "github", "portfolio",
     "university", "department", "grade", "gpa", "internship_type", "term",
-    "work_days", "start_date", "end_date", "city", "district_pref",
-    "district_details", "summary",
+    "work_days", "start_date", "end_date", "district_details", "summary",
   ];
   simpleFields.forEach((f) => {
     const el = form.elements[f];
     if (el) el.value = p[f] ?? "";
   });
   form.elements["school_insurance"].checked = Boolean(p.school_insurance);
+
+  document.getElementById("aiInstructionsInput").value = p.ai_instructions || "";
+  state.selectedCities = Array.isArray(p.target_cities) ? [...p.target_cities].slice(0, 5) : [];
+  renderSelectedCities();
 
   ["target_roles", "skills", "languages", "certificates"].forEach((lf) => {
     const el = form.elements[lf];
@@ -250,8 +398,6 @@ function fillProfileForm() {
 
   document.getElementById("expList").innerHTML = "";
   (p.experience || []).forEach((ex) => addRepeatRow("expList", ex, EXP_FIELDS));
-
-  if (p.city) document.getElementById("scanCity").value = p.city;
 }
 
 function collectRepeatRows(containerId) {
@@ -275,6 +421,8 @@ async function saveProfileFromForm(ev) {
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
   payload.school_insurance = form.elements["school_insurance"].checked;
+  payload.target_cities = [...state.selectedCities].slice(0, 5);
+  payload.ai_instructions = document.getElementById("aiInstructionsInput").value.trim();
   payload.work_modes = [...document.querySelectorAll("#workModesGroup input:checked")].map((c) => c.value);
   payload.company_priorities = [...document.querySelectorAll("#companyPrioritiesGroup input:checked")].map((c) => c.value);
   payload.projects = collectRepeatRows("projectsList");
@@ -536,7 +684,7 @@ document.getElementById("btnRunScan").addEventListener("click", async (ev) => {
       body: {
         sources,
         keyword: document.getElementById("scanKeyword").value.trim(),
-        city: document.getElementById("scanCity").value.trim() || "İstanbul",
+        city: document.getElementById("scanCity").value.trim(),
       },
     });
     statusEl.textContent = res.message;
@@ -852,7 +1000,7 @@ function fillSettingsForm() {
   [
     "send_mode", "smtp_user", "smtp_host", "smtp_port",
     "imap_host", "imap_port", "daily_email_limit", "followup_days",
-    "ai_provider", "ai_model", "ollama_url",
+    "ai_provider", "ollama_url",
   ].forEach((k) => {
     if (form.elements[k]) form.elements[k].value = cfg[k] ?? "";
   });
@@ -860,16 +1008,39 @@ function fillSettingsForm() {
   document.getElementById("aiKeyBadge").textContent = cfg.has_ai_api_key ? "(Kayıtlı)" : "(Girilmedi)";
 
   // 1. sekmedeki Hızlı Yapay Zeka kartını da eşitle
-  document.getElementById("quickAiProvider").value = cfg.ai_provider || "none";
-  document.getElementById("quickAiModel").value = cfg.ai_model || "";
+  const prov = cfg.ai_provider || "none";
+  document.getElementById("quickAiProvider").value = prov;
   document.getElementById("quickAiKeyBadge").textContent = cfg.has_ai_api_key ? "(Kayıtlı)" : "(Girilmedi)";
-  const aiOn = cfg.ai_provider && cfg.ai_provider !== "none" && (cfg.ai_provider === "ollama" || cfg.has_ai_api_key);
+
+  loadModelsIntoSelect("quickAiModelSelect", "quickModelHint", prov, "", cfg.ai_model || "");
+  loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, "", cfg.ai_model || "");
+
+  const aiOn = prov !== "none" && (prov === "ollama" || cfg.has_ai_api_key);
   const stBanner = document.getElementById("quickAiStatus");
   stBanner.textContent = aiOn
-    ? `Durum: Yapay Zeka (${cfg.ai_provider.toUpperCase()}) aktif - CV ayrıştırma ve öneriler AI ile yapılacak.`
+    ? `Durum: Yapay Zeka (${prov.toUpperCase()} · ${cfg.ai_model || "Önerilen"}) aktif - CV, özel kurallar ve öneriler AI ile çalışır.`
     : "Durum: Dahili ücretsiz motor aktif (isteğe bağlı AI anahtarı ekleyebilirsin).";
   stBanner.className = `status-banner ${aiOn ? "ai-on" : ""}`;
 }
+
+document.querySelector('#settingsForm [name="ai_provider"]').addEventListener("change", (ev) => {
+  loadModelsIntoSelect(
+    "settingsAiModelSelect",
+    "settingsModelHint",
+    ev.target.value,
+    document.getElementById("settingsAiKey").value.trim()
+  );
+});
+document.getElementById("settingsAiKey").addEventListener("change", () => {
+  const prov = document.querySelector('#settingsForm [name="ai_provider"]').value;
+  if (prov && prov !== "none") {
+    loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, document.getElementById("settingsAiKey").value.trim());
+  }
+});
+document.getElementById("btnSettingsFetchModels").addEventListener("click", () => {
+  const prov = document.querySelector('#settingsForm [name="ai_provider"]').value;
+  loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, document.getElementById("settingsAiKey").value.trim());
+});
 
 document.getElementById("settingsForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();

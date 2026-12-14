@@ -53,10 +53,12 @@ DEFAULT_PROFILE: dict[str, Any] = {
     "end_date": "",
     "work_days": 20,
     "city": "İstanbul",
-    "district_pref": "Fark etmez",  # Avrupa Yakası | Anadolu Yakası | Fark etmez
+    "target_cities": ["İstanbul (Anadolu Yakası)", "İstanbul (Avrupa Yakası)"],
+    "district_pref": "Fark etmez",  # Geriye dönük uyumluluk
     "district_details": "",
     "work_modes": ["Yüz yüze", "Hibrit", "Uzaktan"],
     "company_priorities": ["Teknopark", "Girişim (Startup)", "Kurumsal", "KOBİ / Ajans"],
+    "ai_instructions": "",
     "summary": "",
     "projects": [],
     "experience": [],
@@ -99,6 +101,20 @@ def load_profile() -> dict[str, Any]:
             saved = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
                 profile.update(saved)
+                # Eski profil formatından target_cities geçişi
+                if "target_cities" not in saved or not isinstance(saved.get("target_cities"), list):
+                    old_city = (saved.get("city") or "").strip()
+                    old_pref = (saved.get("district_pref") or "").strip().lower()
+                    if old_city:
+                        if "istanbul" in old_city.lower():
+                            if "anadolu" in old_pref:
+                                profile["target_cities"] = ["İstanbul (Anadolu Yakası)"]
+                            elif "avrupa" in old_pref:
+                                profile["target_cities"] = ["İstanbul (Avrupa Yakası)"]
+                            else:
+                                profile["target_cities"] = ["İstanbul (Anadolu Yakası)", "İstanbul (Avrupa Yakası)"]
+                        else:
+                            profile["target_cities"] = [old_city]
         except Exception:
             pass
     return profile

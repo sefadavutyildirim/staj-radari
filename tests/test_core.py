@@ -362,6 +362,53 @@ Kurslar: SQL Uzmanlığı | Dil: Türkçe (ana dil), İngilizce (B1)
         self.assertTrue(apply_res["ok"])
         self.assertIn("Power BI", apply_res["profile"]["skills"])
 
+    def test_multi_city_limit_ai_instructions_and_models(self) -> None:
+        # 1. 82 seçenekli il listesi (İstanbul Anadolu + Avrupa + 80 il)
+        b = self.client.get("/api/bootstrap").get_json()
+        cities = b["all_cities"]
+        self.assertEqual(len(cities), 82)
+        self.assertEqual(cities[0], "İstanbul (Anadolu Yakası)")
+        self.assertEqual(cities[1], "İstanbul (Avrupa Yakası)")
+
+        # 2. En fazla 5 il sınırı
+        six_cities = ["İstanbul (Anadolu Yakası)", "Ankara", "İzmir", "Kocaeli", "Bursa", "Antalya"]
+        p = self.client.post(
+            "/api/profile",
+            json={
+                "full_name": "Çoklu İl Aday",
+                "department": "Bilgisayar Mühendisliği",
+                "target_roles": "Yazılım Stajyer",
+                "target_cities": six_cities,
+            },
+        ).get_json()
+        self.assertTrue(p["ok"])
+        self.assertEqual(len(p["profile"]["target_cities"]), 5)
+        self.assertNotIn("Antalya", p["profile"]["target_cities"])
+
+        # 3. Çoklu il puanlama testi (Ankara seçili illerde -> yüksek puan)
+        sc_ank, _ = job_finder.score_opportunity(
+            {"company_name": "Ankara Yazılım", "title": "Yazılım Stajyer", "location": "Ankara, Çankaya"},
+            p["profile"],
+        )
+        sc_ant, _ = job_finder.score_opportunity(
+            {"company_name": "Antalya Yazılım", "title": "Yazılım Stajyer", "location": "Antalya"},
+            p["profile"],
+        )
+        self.assertGreater(sc_ank, sc_ant)
+
+        # 4. AI özel talimat kaydetme
+        inst = self.client.post(
+            "/api/ai/apply-instructions",
+            json={"ai_instructions": "Sadece veri analizi ve yazılım olsun, çağrı merkezi olmasın."},
+        ).get_json()
+        self.assertTrue(inst["ok"])
+
+        # 5. Otomatik model listesi ve (Önerilen) etiketi
+        m_res = self.client.post("/api/ai/models", json={"ai_provider": "gemini"}).get_json()
+        self.assertTrue(m_res["ok"])
+        self.assertTrue(len(m_res["models"]) >= 2)
+        self.assertTrue(any("Önerilen" in m["label"] for m in m_res["models"]))
+
 
 if __name__ == "__main__":
     unittest.main()

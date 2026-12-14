@@ -121,6 +121,7 @@ def draft_application_email(
     subject = f"{dept or 'Staj'} | {full_name} - {staj_tipi}{sgk_etiket}"
 
     if ai_is_configured():
+        ai_inst = (profile.get("ai_instructions") or "").strip()
         prompt = (
             f"Sen Senior CEO ve İK onaylı kısa soğuk e-posta uzmanısın. {company} ekibine gidecek EN FAZLA 110 kelimelik, "
             f"3 kısa paragraflık, abartısız ve yüksek dönüşlü Türkçe staj başvuru e-postası yaz. Sadece gövdeyi yaz, konu yazma.\n"
@@ -128,7 +129,8 @@ def draft_application_email(
             f"Yetkinlikler: {', '.join(skills[:5])}.\n"
             f"En güçlü proje: {top_project['name'] + ' - ' + top_project.get('desc', '') if top_project else 'Yok'}.\n"
             f"Pozisyon: {title}. İlan özeti: {(opportunity.get('description') or '')[:450]}\n"
-            f"Son paragrafta tek sayfalık CV'nin ekte olduğunu belirtip 10 dakikalık kısa tanışma görüşmesi teklif et."
+            + (f"Adayın özel kuralları ve vurguları: {ai_inst[:500]}\n" if ai_inst else "")
+            + "Son paragrafta tek sayfalık CV'nin ekte olduğunu belirtip 10 dakikalık kısa tanışma görüşmesi teklif et."
         )
         ai_body = generate_text(prompt)
         if ai_body:
@@ -198,6 +200,7 @@ def generate_interview_prep(profile: dict[str, Any], opportunity: dict[str, Any]
     if ai_is_configured():
         from .ai_helper import generate_json
 
+        ai_inst = (profile.get("ai_instructions") or "").strip()
         prompt = (
             f"{company} şirketindeki '{title}' staj mülakatına hazırlanan öğrenci için JSON formatında mülakat rehberi üret:\n"
             '{"questions": [{"q": "Soru", "tip": "STAR/XYZ ile nasıl cevaplamalı"}], "ask_them": ["Şirkete sorulacak akıllı soru 1", "...", "..."]}\n'
@@ -205,7 +208,8 @@ def generate_interview_prep(profile: dict[str, Any], opportunity: dict[str, Any]
             f"Yetkinlikler: {', '.join(skills[:8])}.\n"
             f"Projeler: {', '.join(p['name'] for p in projects[:3])}.\n"
             f"İlan özeti: {(opportunity.get('description') or '')[:600]}\n"
-            "Tam 6 soru ve 3 şirket sorusu üret. Kısa, pratik Türkçe yaz."
+            + (f"Adayın özel notları ve tercihleri: {ai_inst[:450]}\n" if ai_inst else "")
+            + "Tam 6 soru ve 3 şirket sorusu üret. Kısa, pratik Türkçe yaz."
         )
         ai_res = generate_json(prompt)
         if ai_res and isinstance(ai_res.get("questions"), list) and ai_res["questions"]:

@@ -550,17 +550,20 @@ def generate_ai_suggestions_for_profile(profile: dict[str, Any]) -> list[dict[st
     if not ai_is_configured():
         return []
     cv_text = (profile.get("existing_cv_text") or "").strip()
+    ai_inst = (profile.get("ai_instructions") or "").strip()
     prompt = (
         "Sen Senior İK Uzmanı ve Harvard/ATS CV denetçisisin. Aşağıdaki öğrenci profilini ve CV metnini "
         "Harvard/Jake's Resume tek sütun 1 sayfa standardı ve Google XYZ formülü (X sonucu, Y ölçütü, Z yöntemi - uydurma rakam eklemeden) "
         "açısından Türkiye staj piyasasına göre incele.\n"
-        "En yüksek etkiyi yaratacak 4-6 adet somut, onaylanabilir iyileştirme önerisi üret.\n"
+        + (f"ÖNEMLİ - Kullanıcının kendi özel talimatları ve tercihleri (mutlaka dikkate al): {ai_inst[:700]}\n" if ai_inst else "")
+        + "En yüksek etkiyi yaratacak 4-6 adet somut, onaylanabilir iyileştirme önerisi üret.\n"
         "JSON şeması:\n"
         '{"suggestions": [{"id": "ai_1", "severity": "yuksek|orta|dusuk", '
         '"category": "Harvard ATS|Google XYZ|Özet|Yetkinlik|Staj Avantajı", "title": "Kısa başlık", '
         '"detail": "Neden önemli ve tam olarak ne değişecek", "auto_applicable": true, '
         '"patch_field": "summary|skills|target_roles|languages|", "patch_value": "Yeni metin veya liste"}]}\n\n'
         f"Profil özeti: {profile.get('university')} {profile.get('department')} {profile.get('grade')}, "
+        f"Hedef şehirler: {', '.join(profile.get('target_cities') or [profile.get('city') or ''])}, "
         f"Hedef roller: {', '.join(profile.get('target_roles') or [])}, "
         f"Yetkinlikler: {', '.join(profile.get('skills') or [])}.\n"
         f"CV:\n{cv_text[:4500]}"
@@ -617,12 +620,14 @@ def _build_summary(profile: dict[str, Any], opportunity: dict[str, Any] | None =
         highlight = matched_skills[:5] if matched_skills else skills[:5]
 
         if ai_is_configured():
+            ai_inst = (profile.get("ai_instructions") or "").strip()
             ai_prompt = (
                 f"Türkçe, en fazla 3 cümlelik, abartısız ve somut bir CV özet paragrafı yaz.\n"
                 f"Aday: {uni} {dept} {grade}. Yetkinlikler: {', '.join(highlight)}.\n"
                 f"Staj şartı: {staj_bilgisi}.\n"
                 f"Hedef şirket: {company}, Pozisyon: {title}.\n"
-                f"İlan özeti: {(opportunity.get('description') or '')[:800]}"
+                + (f"Adayın özel kuralları/tercihleri: {ai_inst[:500]}\n" if ai_inst else "")
+                + f"İlan özeti: {(opportunity.get('description') or '')[:800]}"
             )
             ai_sum = generate_text(ai_prompt)
             if ai_sum:
@@ -813,7 +818,10 @@ def generate_cv_files(
         if profile.get("end_date"):
             date_str += f" / {profile['end_date']}"
         staj_parts.append(date_str)
-    if profile.get("city"):
+    target_cities = [c.strip() for c in (profile.get("target_cities") or []) if c.strip()]
+    if target_cities:
+        staj_parts.append(", ".join(target_cities[:3]))
+    elif profile.get("city"):
         loc = profile["city"]
         if profile.get("district_pref") and profile.get("district_pref") != "Fark etmez":
             loc += f" ({profile['district_pref']})"

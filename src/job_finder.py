@@ -34,11 +34,27 @@ ISTANBUL_ANADOLU = (
     "kozyatağı", "kozyatagi", "beykoz", "kavacık", "kavacik", "çekmeköy", "cekmekoy",
     "sancaktepe", "bostancı", "bostanci", "marmara teknokent",
 )
-OTHER_CITIES = (
-    "ankara", "izmir", "bursa", "antalya", "adana", "konya", "manisa",
-    "lüleburgaz", "luleburgaz", "eskişehir", "eskisehir", "kayseri", "gaziantep",
-    "mersin", "samsun", "sakarya", "tekirdağ", "tekirdag", "denizli", "trabzon",
-)
+ALL_TURKEY_CITIES: list[str] = [
+    "İstanbul (Anadolu Yakası)",
+    "İstanbul (Avrupa Yakası)",
+    "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Amasya", "Ankara",
+    "Antalya", "Ardahan", "Artvin", "Aydın", "Balıkesir", "Bartın", "Batman",
+    "Bayburt", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
+    "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Düzce", "Edirne",
+    "Elazığ", "Erzincan", "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane",
+    "Hakkari", "Hatay", "Iğdır", "Isparta", "İzmir", "Kahramanmaraş", "Karabük",
+    "Karaman", "Kars", "Kastamonu", "Kayseri", "Kırıkkale", "Kırklareli", "Kırşehir",
+    "Kilis", "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Mardin", "Mersin",
+    "Muğla", "Muş", "Nevşehir", "Niğde", "Ordu", "Osmaniye", "Rize", "Sakarya",
+    "Samsun", "Siirt", "Sinop", "Sivas", "Şanlıurfa", "Şırnak", "Tekirdağ", "Tokat",
+    "Trabzon", "Tunceli", "Uşak", "Van", "Yalova", "Yozgat", "Zonguldak",
+]
+
+OTHER_CITIES = tuple(
+    c.lower().replace("İ", "i").replace("ı", "i")
+    for c in ALL_TURKEY_CITIES
+    if not c.startswith("İstanbul")
+) + ("luleburgaz", "gebze", "cayirova", "corlu")
 
 # Türkçe <-> İngilizce rol ve alan eş anlamlıları
 ROLE_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -91,7 +107,21 @@ ISTANBUL_TECH_DIRECTORY: list[dict[str, str]] = [
     {"company_name": "OBASE", "website": "https://www.obase.com", "location": "İstanbul, Ümraniye (Anadolu Yakası)", "company_type": "Teknopark", "tags": "büyük veri veri analizi iş zekası sql raporlama iş analisti"},
     {"company_name": "Borda Technology", "website": "https://www.bordatech.com", "location": "İstanbul, Yıldız Teknopark", "company_type": "Teknopark", "tags": "yazılım veri analizi yapay zeka test ürün yönetimi"},
     {"company_name": "Sestek", "website": "https://www.sestek.com", "location": "İstanbul, İTÜ ARI Teknokent", "company_type": "Teknopark", "tags": "yapay zeka konuşma metin işleme veri analizi yazılım"},
-    {"company_name": "Arçelik Dijital / Ar-Ge", "website": "https://www.arcelikglobal.com", "location": "İstanbul, Tuzla / Beykoz / Çayırova", "company_type": "Kurumsal", "tags": "veri analizi yapay zeka dijital dönüşüm otomasyon bt"},
+    {"company_name": "Arçelik Dijital / Ar-Ge", "website": "https://www.arcelikglobal.com", "location": "İstanbul, Tuzla / Çayırova", "company_type": "Kurumsal", "tags": "veri analizi yapay zeka dijital dönüşüm otomasyon bt"},
+    # Ankara, İzmir, Kocaeli, Bursa ve diğer iller
+    {"company_name": "ASELSAN", "website": "https://www.aselsan.com", "location": "Ankara, Yenimahalle / ODTÜ Teknokent", "company_type": "Teknopark", "tags": "yazılım veri yapay zeka test mühendislik bt"},
+    {"company_name": "TUSAŞ (TAI)", "website": "https://www.tusas.com", "location": "Ankara, Kahramankazan / Teknopark", "company_type": "Teknopark", "tags": "yazılım veri analizi yapay zeka makine elektrik bt"},
+    {"company_name": "HAVELSAN Ankara", "website": "https://www.havelsan.com.tr", "location": "Ankara, Çankaya", "company_type": "Teknopark", "tags": "yazılım veri yapay zeka test iş analisti bt"},
+    {"company_name": "MilSOFT Yazılım", "website": "https://www.milsoft.com.tr", "location": "Ankara, ODTÜ Teknokent", "company_type": "Teknopark", "tags": "yazılım test qa iş analisti veri"},
+    {"company_name": "Jotform Türkiye", "website": "https://www.jotform.com", "location": "Ankara (ODTÜ Teknokent) / İzmir", "company_type": "Teknopark", "tags": "yazılım veri analizi ürün yönetimi yapay zeka tasarım"},
+    {"company_name": "Cybersoft", "website": "https://www.cybersoft.com.tr", "location": "Ankara, Bilkent Cyberpark / İstanbul", "company_type": "Teknopark", "tags": "yazılım java veri analizi iş analisti test"},
+    {"company_name": "Vestel Ar-Ge", "website": "https://www.vestel.com.tr", "location": "İzmir / Manisa (Teknopark)", "company_type": "Kurumsal", "tags": "yazılım veri analizi yapay zeka gömülü test otomasyon"},
+    {"company_name": "Ege Barkod & Teknoloji (İzmir Teknopark)", "website": "https://teknoparkizmir.com.tr", "location": "İzmir, Urla (Teknopark İzmir)", "company_type": "Teknopark", "tags": "yazılım veri analizi yapay zeka bt"},
+    {"company_name": "Togg Teknoloji", "website": "https://www.togg.com.tr", "location": "Kocaeli (Bilişim Vadisi) / Bursa (Gemlik)", "company_type": "Teknopark", "tags": "yazılım veri analizi yapay zeka ürün yönetimi test"},
+    {"company_name": "TÜBİTAK BİLGEM", "website": "https://bilgem.tubitak.gov.tr", "location": "Kocaeli, Gebze", "company_type": "Teknopark", "tags": "yazılım büyük veri yapay zeka siber güvenlik test"},
+    {"company_name": "TOFAŞ Ar-Ge", "website": "https://www.tofas.com.tr", "location": "Bursa, Osmangazi", "company_type": "Kurumsal", "tags": "veri analizi otomasyon dijital dönüşüm makine yazılım bt"},
+    {"company_name": "Bosch Türkiye Ar-Ge", "website": "https://www.bosch.com.tr", "location": "Bursa / İstanbul", "company_type": "Kurumsal", "tags": "veri analizi otomasyon yazılım test makine elektrik"},
+    {"company_name": "Ford Otosan Ar-Ge", "website": "https://www.fordotosan.com.tr", "location": "Kocaeli (Gölcük) / İstanbul (Sancaktepe)", "company_type": "Kurumsal", "tags": "veri analizi yapay zeka otomasyon yazılım dijital dönüşüm"},
 ]
 
 
@@ -172,34 +202,49 @@ def score_opportunity(opp: dict[str, Any], profile: dict[str, Any]) -> tuple[flo
         score += min(0.65, 0.25 + 0.15 * len(skill_hits))
         reasons.append(f"Yetkinlik uyumu ({', '.join(skill_hits[:3])})")
 
-    # 4. Şehir, ilçe ve İstanbul yaka uyumu (en fazla +0.75)
-    city_norm = _normalize_tr(profile.get("city") or "İstanbul")
-    is_istanbul_target = "istanbul" in city_norm
+    # 4. Çoklu Şehir (en fazla 5 il) ve İstanbul Yaka uyumu (en fazla +0.8)
+    raw_targets = [c.strip() for c in (profile.get("target_cities") or []) if c.strip()]
+    if not raw_targets and profile.get("city"):
+        raw_targets = [profile["city"]]
+    norm_targets = [_normalize_tr(c) for c in raw_targets[:5]]
+
+    want_ist_anadolu = any("istanbul" in t and "anadolu" in t for t in norm_targets)
+    want_ist_avrupa = any("istanbul" in t and "avrupa" in t for t in norm_targets)
+    want_ist_any = want_ist_anadolu or want_ist_avrupa or any(t == "istanbul" for t in norm_targets)
+    other_target_cities = [t for t in norm_targets if "istanbul" not in t]
+
     in_avrupa = any(_normalize_tr(d) in loc_norm or _normalize_tr(d) in haystack for d in ISTANBUL_AVRUPA)
     in_anadolu = any(_normalize_tr(d) in loc_norm or _normalize_tr(d) in haystack for d in ISTANBUL_ANADOLU)
     in_istanbul = ("istanbul" in loc_norm) or in_avrupa or in_anadolu
     is_remote = any(w in haystack for w in ("uzaktan", "remote", "hibrit", "hybrid"))
 
-    if is_istanbul_target and in_istanbul:
+    matched_other = next((tc for tc in other_target_cities if tc in loc_norm), None)
+
+    if matched_other:
+        score += 0.65
+        reasons.append(f"Hedef şehir uyumlu ({matched_other.title()})")
+    elif want_ist_any and in_istanbul:
         score += 0.5
-        pref = _normalize_tr(profile.get("district_pref") or "")
-        if "anadolu" in pref and in_anadolu:
+        if want_ist_anadolu and in_anadolu:
             score += 0.3
             reasons.append("İstanbul Anadolu Yakası uyumlu")
-        elif "avrupa" in pref and in_avrupa:
+        elif want_ist_avrupa and in_avrupa:
             score += 0.3
             reasons.append("İstanbul Avrupa Yakası uyumlu")
+        elif want_ist_anadolu and not want_ist_avrupa and in_avrupa:
+            score -= 0.15
+            reasons.append("İstanbul (Avrupa Yakası - Anadolu seçiliydi)")
+        elif want_ist_avrupa and not want_ist_anadolu and in_anadolu:
+            score -= 0.15
+            reasons.append("İstanbul (Anadolu Yakası - Avrupa seçiliydi)")
         else:
             reasons.append("İstanbul konumu uyumlu")
-    elif not is_istanbul_target and city_norm and city_norm in loc_norm:
-        score += 0.55
-        reasons.append(f"Konum uyumlu ({profile.get('city')})")
     elif is_remote:
         score += 0.45
         reasons.append("Uzaktan / hibrit uygun")
-    elif any(oc in loc_norm for oc in OTHER_CITIES):
+    elif any(_normalize_tr(oc) in loc_norm for oc in OTHER_CITIES) or (not want_ist_any and in_istanbul):
         score -= 0.55
-        reasons.append("Hedef şehir dışında")
+        reasons.append("Seçili illerin dışında")
 
     # 5. Şirket tipi önceliği (+0.25)
     priorities = [_normalize_tr(p) for p in (profile.get("company_priorities") or [])]
@@ -669,42 +714,105 @@ def search_teknopark_companies(
     keywords: list[str],
     city: str = "İstanbul",
     district_pref: str = "Fark etmez",
+    target_cities: list[str] | None = None,
     limit: int = 18,
 ) -> list[dict[str, Any]]:
-    """Doğrudan İK e-postası atmak için hedef şehre, yakaya ve alana uyan teknopark / teknoloji firmalarını getirir."""
+    """Doğrudan İK e-postası atmak için hedef şehirlere (en fazla 5 il) ve alana uyan teknopark / teknoloji firmalarını getirir."""
     results: list[dict[str, Any]] = []
     role_terms = _expand_role_terms(keywords)
-    pref_norm = _normalize_tr(district_pref)
     kw_label = re.sub(r"\b(stajyeri|stajyer|staj)\b", "", keywords[0], flags=re.I).strip() if keywords else "Bilişim / Veri"
 
-    if "istanbul" in _normalize_tr(city):
-        ranked: list[tuple[int, dict[str, str]]] = []
-        for entry in ISTANBUL_TECH_DIRECTORY:
-            tags_norm = _normalize_tr(entry["tags"])
-            loc_norm = _normalize_tr(entry["location"])
-            match_score = sum(1 for t in role_terms if t in tags_norm)
-            if "anadolu" in pref_norm and any(d in loc_norm for d in ISTANBUL_ANADOLU):
-                match_score += 3
-            elif "avrupa" in pref_norm and any(d in loc_norm for d in ISTANBUL_AVRUPA):
-                match_score += 3
-            ranked.append((match_score, entry))
+    cities_in = [c.strip() for c in (target_cities or []) if c.strip()]
+    if not cities_in and city:
+        cities_in = [city]
+    norm_targets = [_normalize_tr(c) for c in cities_in[:5]]
+    want_ist_anadolu = any("istanbul" in t and "anadolu" in t for t in norm_targets) or "anadolu" in _normalize_tr(district_pref)
+    want_ist_avrupa = any("istanbul" in t and "avrupa" in t for t in norm_targets) or "avrupa" in _normalize_tr(district_pref)
+    want_ist = want_ist_anadolu or want_ist_avrupa or any("istanbul" in t for t in norm_targets)
+    other_cities = [t for t in norm_targets if "istanbul" not in t]
 
-        ranked.sort(key=lambda x: -x[0])
-        for _, entry in ranked[:limit]:
-            results.append(
-                {
-                    "company_name": entry["company_name"],
-                    "title": f"{kw_label.title()} / Doğrudan Staj Başvurusu",
-                    "source": "teknopark",
-                    "url": "",
-                    "website": entry["website"],
-                    "location": entry["location"],
-                    "work_mode": "Yüz yüze / Hibrit",
-                    "description": f"Açık ilan değil; İstanbul teknopark/teknoloji ekosisteminde doğrudan İK e-postasına staj başvurusu için önerilen şirket. Çalışma alanları: {entry['tags']}.",
-                    "company_type": entry["company_type"],
-                }
-            )
+    ranked: list[tuple[int, dict[str, str]]] = []
+    for entry in ISTANBUL_TECH_DIRECTORY:
+        tags_norm = _normalize_tr(entry["tags"])
+        loc_norm = _normalize_tr(entry["location"])
+        city_match = False
+        bonus = 0
+        if want_ist and "istanbul" in loc_norm:
+            city_match = True
+            if want_ist_anadolu and any(_normalize_tr(d) in loc_norm for d in ISTANBUL_ANADOLU):
+                bonus += 3
+            if want_ist_avrupa and any(_normalize_tr(d) in loc_norm for d in ISTANBUL_AVRUPA):
+                bonus += 3
+        for oc in other_cities:
+            if oc in loc_norm:
+                city_match = True
+                bonus += 3
+        if not city_match:
+            continue
+        match_score = sum(1 for t in role_terms if t in tags_norm) + bonus
+        ranked.append((match_score, entry))
+
+    ranked.sort(key=lambda x: -x[0])
+    for _, entry in ranked[:limit]:
+        results.append(
+            {
+                "company_name": entry["company_name"],
+                "title": f"{kw_label.title()} / Doğrudan Staj Başvurusu",
+                "source": "teknopark",
+                "url": "",
+                "website": entry["website"],
+                "location": entry["location"],
+                "work_mode": "Yüz yüze / Hibrit",
+                "description": f"Açık ilan değil; teknopark/teknoloji ekosisteminde doğrudan İK e-postasına staj başvurusu için önerilen şirket. Çalışma alanları: {entry['tags']}.",
+                "company_type": entry["company_type"],
+            }
+        )
     return results
+
+
+def ai_evaluate_opportunities_with_instructions(
+    opportunities: list[dict[str, Any]],
+    profile: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Kullanıcının serbest metin AI talimatlarına göre ilanları yapay zekayla 1.0-5.0 arası yeniden puanlar."""
+    from .ai_helper import ai_is_configured, generate_json
+
+    instructions = (profile.get("ai_instructions") or "").strip()
+    if not ai_is_configured() or not instructions or not opportunities:
+        return []
+
+    subset = opportunities[:25]
+    compact = [
+        {
+            "id": o["id"],
+            "company": o["company_name"],
+            "title": o["title"],
+            "location": o["location"],
+            "source": o["source"],
+            "desc": (o.get("description") or "")[:180],
+        }
+        for o in subset
+    ]
+    prompt = (
+        "Kullanıcının staj/iş arama kurallarına göre aşağıdaki ilanları değerlendir ve her biri için 1.0 ile 5.0 arası yeni puan ile 1 kısa Türkçe gerekçe ver.\n"
+        f"Kullanıcı profili: {profile.get('department')} ({profile.get('grade')}), Hedef iller: {', '.join(profile.get('target_cities') or [])}\n"
+        f"KULLANICININ ÖZEL KURALLARI (EN YÜKSEK ÖNCELİK): {instructions[:1000]}\n"
+        'Yanıt JSON şeması: {"scores": [{"id": 1, "score": 4.7, "reason": "AI kuralı: ..."}]}\n'
+        f"İLANLAR:\n{json.dumps(compact, ensure_ascii=False)}"
+    )
+    res = generate_json(prompt, timeout=35)
+    if not res or not isinstance(res.get("scores"), list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in res["scores"]:
+        if not isinstance(item, dict) or "id" not in item or "score" not in item:
+            continue
+        try:
+            sc = round(max(1.0, min(5.0, float(item["score"]))), 1)
+            out.append({"id": int(item["id"]), "score": sc, "reason": str(item.get("reason") or "AI özel kural değerlendirmesi")[:120]})
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def _guess_company_from_hit(title: str, url: str) -> str:

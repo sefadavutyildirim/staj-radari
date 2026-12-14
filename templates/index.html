@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
   <div class="app-shell">
@@ -92,8 +92,11 @@
             <label>API Anahtarı <span id="quickAiKeyBadge" class="small muted"></span>
               <input type="password" id="quickAiKey" placeholder="Anahtarın varsa buraya yapıştır">
             </label>
-            <label>Model Adı (Boş bırakılırsa önerilen kullanılır)
-              <input type="text" id="quickAiModel" placeholder="Örn: gemini-2.5-flash veya llama-3.3-70b-versatile">
+            <label>Model Seçimi <span id="quickModelHint" class="small muted"></span>
+              <div class="row-gap">
+                <select id="quickAiModelSelect"></select>
+                <button type="button" class="btn btn-sm btn-outline" id="btnQuickFetchModels">Modelleri Getir</button>
+              </div>
             </label>
             <div class="row-gap">
               <button type="button" class="btn btn-secondary" id="btnQuickSaveAi">Yapay Zekayı Kaydet</button>
@@ -150,6 +153,22 @@
             <div id="masterCvBox" class="row-gap wrap"></div>
           </div>
           <p class="small muted mt-8">İpucu: İstersen bu tek genel CV'yi kullan, istersen <strong>3. İlan &amp; Şirket Radarı</strong> sekmesinde her farklı şirket için tek tıkla <em>Pozisyona Özel CV Üret</em>.</p>
+        </div>
+
+        <!-- YAPAY ZEKAYA ÖZEL FİKİRLER VE KURALLAR KUTUSU -->
+        <div class="card mb-16 form-stack">
+          <div class="row-between wrap">
+            <div>
+              <h3 style="margin:0">Yapay Zekaya Özel Notların, Fikirlerin ve Arama Kuralların</h3>
+              <p class="small muted" style="margin:2px 0 0">API tanımladıysan buraya kendi düşüncelerini doğrudan yazabilirsin: hangi ilanlarda ne olsun, ne olmasın, hangi illerde nasıl öncelik verilsin. Yapay zeka CV önerilerini, ilan puanlarını ve başvuru e-postalarını bu kurallara göre şekillendirir.</p>
+            </div>
+          </div>
+          <textarea id="aiInstructionsInput" rows="4" placeholder="Örn: Veri analizi ve yapay zeka otomasyonu ilanları öne çıksın ama saf Frontend veya çağrı merkezi ilanları olmasın. İstanbul Anadolu Yakası ve Kocaeli yüz yüze olabilir, Ankara ve İzmir sadece uzaktan olursa yüksek puan ver. Başvuru e-postalarımda kısa ve proje odaklı bir dil kullan."></textarea>
+          <div class="row-gap wrap">
+            <button type="button" class="btn btn-primary" id="btnApplyAiInstructions">Kuralları Kaydet ve Yapay Zekayla Uygula</button>
+            <span class="small muted" id="aiInstructionsStatus"></span>
+          </div>
+          <div id="aiCustomReplyBox" class="ai-note hidden"></div>
         </div>
 
         <!-- ALT KART: CV'DEN OTOMATİK DOLAN PROFİL FORMU -->
@@ -215,15 +234,19 @@
             <label>Toplam İş Günü<input type="number" name="work_days" value="20" min="5" max="240"></label>
             <label>Başlangıç Tarihi<input type="date" name="start_date"></label>
             <label>Bitiş Tarihi<input type="date" name="end_date"></label>
-            <label>Hedef Şehir<input type="text" name="city" value="İstanbul" placeholder="İstanbul, Ankara, İzmir..."></label>
-            <label>İstanbul Yaka / Bölge Tercihi
-              <select name="district_pref">
-                <option value="Fark etmez">Fark etmez</option>
-                <option value="Avrupa Yakası">Avrupa Yakası</option>
-                <option value="Anadolu Yakası">Anadolu Yakası</option>
-              </select>
-            </label>
-            <label>Özel Semt / Ulaşım Notu<input type="text" name="district_details" placeholder="Örn: Kadıköy, Ataşehir, Maslak, Levent"></label>
+            <label>Özel Semt / Ulaşım Notu<input type="text" name="district_details" placeholder="Örn: Kadıköy, Ataşehir, Maslak, ODTÜ Teknokent"></label>
+          </div>
+
+          <div class="repeat-block">
+            <div class="repeat-head wrap">
+              <strong>Hedef İller (En fazla 5 il seçebilirsin · İstanbul Anadolu ve Avrupa ayrıdır)</strong>
+              <span class="small muted" id="cityCountBadge">0 / 5 seçili</span>
+            </div>
+            <div class="row-gap wrap">
+              <select id="cityPickerSelect" style="max-width:340px"></select>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnAddCity">+ İl Ekle</button>
+            </div>
+            <div id="selectedCitiesPills" class="pill-row mt-8"></div>
           </div>
 
           <div class="form-grid-2">
@@ -299,8 +322,8 @@
               <label>Arama Kelimesi (boşsa profildeki roller)
                 <input type="text" id="scanKeyword" placeholder="Örn: veri analisti stajyer, yazılım staj">
               </label>
-              <label>Şehir
-                <input type="text" id="scanCity" value="İstanbul">
+              <label>Şehir (boşsa profildeki seçili iller)
+                <input type="text" id="scanCity" placeholder="Boş bırakılırsa seçili illerin taranır">
               </label>
             </div>
             <div class="check-row mt-8" id="scanSources">
@@ -482,10 +505,13 @@
                 </select>
               </label>
               <label>API Anahtarı <span id="aiKeyBadge" class="small muted"></span>
-                <input type="password" name="ai_api_key" placeholder="Boş bırakırsan mevcut anahtar korunur">
+                <input type="password" name="ai_api_key" id="settingsAiKey" placeholder="Boş bırakırsan mevcut anahtar korunur">
               </label>
-              <label>Model Adı (Boş bırakılırsa önerilen varsayılan kullanılır)
-                <input type="text" name="ai_model" placeholder="Örn: gemini-2.5-flash veya llama-3.3-70b-versatile">
+              <label>Model Seçimi <span id="settingsModelHint" class="small muted"></span>
+                <div class="row-gap">
+                  <select name="ai_model" id="settingsAiModelSelect"></select>
+                  <button type="button" class="btn btn-sm btn-outline" id="btnSettingsFetchModels">Modelleri Getir</button>
+                </div>
               </label>
               <label>Ollama Adresi (Yalnız Ollama için)
                 <input type="text" name="ollama_url" value="http://127.0.0.1:11434">
@@ -587,6 +613,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

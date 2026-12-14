@@ -433,6 +433,28 @@ input:focus, select:focus, textarea:focus {
   background: #faf5ff;
   border-color: #ddd6fe;
 }
+.city-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.city-chip button {
+  background: none;
+  border: 0;
+  color: #1e40af;
+  cursor: pointer;
+  font-weight: 800;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
 
 @media (max-width: 920px) {
   .app-shell { grid-template-columns: 1fr; }

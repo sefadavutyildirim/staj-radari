@@ -42,6 +42,8 @@ from src.db import (
 )
 from src.email_finder import discover_company_emails
 from src.job_finder import (
+    ALL_TURKEY_CITIES,
+    ai_evaluate_opportunities_with_instructions,
     fetch_manual_url_info,
     score_opportunity,
     search_indeed_and_global_boards,
@@ -103,6 +105,7 @@ def api_bootstrap():
             "settings": settings,
             "stats": stats,
             "cv_audit": cv_audit,
+            "all_cities": ALL_TURKEY_CITIES,
         }
     )
 
@@ -117,6 +120,26 @@ def api_save_profile():
     for list_field in ("target_roles", "skills", "languages", "certificates", "work_modes", "company_priorities"):
         if list_field in payload and isinstance(payload[list_field], str):
             payload[list_field] = [x.strip() for x in payload[list_field].split(",") if x.strip()]
+    # Çoklu il (en fazla 5 il) doğrulama ve geriye dönük uyumluluk
+    if "target_cities" in payload:
+        raw_tc = payload["target_cities"]
+        if isinstance(raw_tc, str):
+            raw_tc = [x.strip() for x in raw_tc.split(",") if x.strip()]
+        cleaned_tc: list[str] = []
+        for c in (raw_tc or []):
+            cs = str(c).strip()
+            if cs and cs not in cleaned_tc:
+                cleaned_tc.append(cs)
+            if len(cleaned_tc) >= 5:
+                break
+        payload["target_cities"] = cleaned_tc
+        if cleaned_tc:
+            first_c = cleaned_tc[0]
+            payload["city"] = "İstanbul" if first_c.startswith("İstanbul") else first_c
+            has_an = "İstanbul (Anadolu Yakası)" in cleaned_tc
+            has_av = "İstanbul (Avrupa Yakası)" in cleaned_tc
+            payload["district_pref"] = "Anadolu Yakası" if (has_an and not has_av) else ("Avrupa Yakası" if (has_av and not has_an) else "Fark etmez")
+
     if "work_days" in payload:
         try:
             payload["work_days"] = int(payload["work_days"])
@@ -131,6 +154,66 @@ def api_save_profile():
         update_opportunity(opp["id"], {"score": sc, "score_reasons": reasons})
 
     return jsonify({"ok": True, "profile": profile, "cv_audit": analyze_cv(profile)})
+
+
+@app.post("/api/ai/apply-instructions")
+def api_ai_apply_instructions():
+    from src.ai_helper import ai_is_configured, generate_text
+
+    payload = request.get_json(silent=True) or {}
+    instructions = (payload.get("ai_instructions") or "").strip()
+    profile = save_profile({"ai_instructions": instructions})
+
+    if not instructions:
+        return jsonify({"ok": True, "ai_reply": "", "rescored": 0, "message": "Özel AI talimatı temizlendi."})
+
+    if not ai_is_configured():
+        return jsonify(
+            {
+                "ok": True,
+                "ai_reply": "",
+                "rescored": 0,
+                "message": "Özel talimatların kaydedildi. Yapay zekanın bu kurallara göre ilan puanlaması ve öneri üretmesi için 1. veya 5. sekmeden ücretsiz Gemini/Groq/Ollama bağlayabilirsin.",
+            }
+        )
+
+    # 1. Kullanıcının fikir/kurallarına kısa strateji cevabı üret
+    reply_prompt = (
+        "Kullanıcı staj/iş arama sisteminde yapay zekaya aşağıdaki özel kuralları ve fikirleri yazdı.\n"
+        f"Profil: {profile.get('university')} {profile.get('department')} ({profile.get('grade')}), "
+        f"Hedef iller: {', '.join(profile.get('target_cities') or [])}, Hedef roller: {', '.join(profile.get('target_roles') or [])}.\n"
+        f"Kullanıcının mesajı / kuralları: {instructions}\n\n"
+        "Türkçe, en fazla 5 kısa maddeyle: bu kuralları nasıl uygulayacağını ve kullanıcıya 2-3 somut staj/CV tavsiyesini netçe yaz."
+    )
+    ai_reply = generate_text(reply_prompt) or ""
+
+    # 2. Mevcut ilanları bu özel kurallara göre yeniden puanla
+    items = list_opportunities()
+    ai_scores = ai_evaluate_opportunities_with_instructions(items, profile)
+    rescored = 0
+    for sc_item in ai_scores:
+        opp = get_opportunity(sc_item["id"])
+        if not opp:
+            continue
+        reasons = [sc_item["reason"]] + [r for r in (opp.get("score_reasons") or []) if not r.startswith("AI kuralı:")][:3]
+        update_opportunity(sc_item["id"], {"score": sc_item["score"], "score_reasons": reasons})
+        rescored += 1
+
+    # 3. CV önerilerini de yeni talimatla tazele
+    new_sugs = generate_ai_suggestions_for_profile(profile)
+    if new_sugs:
+        profile = save_profile({"ai_cv_suggestions": new_sugs, "ai_cv_powered": True})
+
+    return jsonify(
+        {
+            "ok": True,
+            "profile": profile,
+            "cv_audit": analyze_cv(profile),
+            "ai_reply": ai_reply,
+            "rescored": rescored,
+            "message": f"Özel AI talimatların kaydedildi! {rescored} ilan kurallarına göre yeniden puanlandı.",
+        }
+    )
 
 
 # ----------------- CV MOTORU -----------------
@@ -323,8 +406,20 @@ def api_scan_opportunities():
 
     sources = payload.get("sources") or ["linkedin", "teknopark", "youth_tech", "web", "global_boards"]
     custom_kw = (payload.get("keyword") or "").strip()
-    city = (payload.get("city") or profile.get("city") or "İstanbul").strip()
+    custom_city = (payload.get("city") or "").strip()
     limit = min(30, max(5, int(payload.get("limit") or 15)))
+
+    target_cities = [custom_city] if custom_city else list(profile.get("target_cities") or [])
+    if not target_cities:
+        target_cities = [profile.get("city") or "İstanbul"]
+    target_cities = target_cities[:5]
+
+    # Arama sorguları için benzersiz il adları (İstanbul Anadolu+Avrupa -> tek "İstanbul" araması)
+    search_cities: list[str] = []
+    for c in target_cities:
+        base_c = "İstanbul" if c.startswith("İstanbul") else c
+        if base_c not in search_cities:
+            search_cities.append(base_c)
 
     keywords = [custom_kw] if custom_kw else list(profile.get("target_roles") or [])
     if not keywords and profile.get("department"):
@@ -336,33 +431,40 @@ def api_scan_opportunities():
     source_counts: dict[str, int] = {}
 
     if "linkedin" in sources:
-        loc_q = f"{city}, Turkey" if "turkey" not in city.lower() else city
-        found = search_linkedin_guest(keywords, location=loc_q, limit=limit)
-        source_counts["LinkedIn"] = len(found)
-        raw_items.extend(found)
+        li_found: list[dict[str, Any]] = []
+        per_city = max(6, limit // max(1, len(search_cities)))
+        for sc_city in search_cities[:3]:
+            loc_q = f"{sc_city}, Turkey" if "turkey" not in sc_city.lower() else sc_city
+            li_found.extend(search_linkedin_guest(keywords, location=loc_q, limit=per_city))
+        source_counts["LinkedIn"] = len(li_found)
+        raw_items.extend(li_found)
 
     if "teknopark" in sources:
         found = search_teknopark_companies(
             keywords,
-            city=city,
+            city=search_cities[0],
             district_pref=profile.get("district_pref", "Fark etmez"),
+            target_cities=target_cities,
             limit=limit,
         )
         source_counts["Teknopark"] = len(found)
         raw_items.extend(found)
 
     if "youth_tech" in sources:
-        found = search_youth_tech_portals(keywords, city=city, limit=limit)
+        found = search_youth_tech_portals(keywords, city=search_cities[0], limit=limit)
         source_counts["Genç Yetenek"] = len(found)
         raw_items.extend(found)
 
     if "web" in sources:
-        found = search_web_internships(keywords, city=city, limit=limit)
-        source_counts["TR Siteleri"] = len(found)
-        raw_items.extend(found)
+        web_found: list[dict[str, Any]] = []
+        per_city = max(6, limit // max(1, len(search_cities)))
+        for sc_city in search_cities[:3]:
+            web_found.extend(search_web_internships(keywords, city=sc_city, limit=per_city))
+        source_counts["TR Siteleri"] = len(web_found)
+        raw_items.extend(web_found)
 
     if "global_boards" in sources:
-        found = search_indeed_and_global_boards(keywords, city=city, limit=limit)
+        found = search_indeed_and_global_boards(keywords, city=search_cities[0], limit=limit)
         source_counts["Indeed/Global"] = len(found)
         raw_items.extend(found)
 
@@ -377,6 +479,15 @@ def api_scan_opportunities():
             added += 1
         else:
             updated_count += 1
+
+    # AI ve özel kullanıcı talimatı varsa yeni tarananları özel kuralla da değerlendir
+    if (profile.get("ai_instructions") or "").strip():
+        ai_scores = ai_evaluate_opportunities_with_instructions(list_opportunities()[:20], profile)
+        for sc_item in ai_scores:
+            opp = get_opportunity(sc_item["id"])
+            if opp:
+                reasons = [sc_item["reason"]] + [r for r in (opp.get("score_reasons") or []) if not r.startswith("AI kuralı:")][:3]
+                update_opportunity(sc_item["id"], {"score": sc_item["score"], "score_reasons": reasons})
 
     breakdown = " · ".join(f"{k}: {v}" for k, v in source_counts.items())
     return jsonify(
@@ -717,6 +828,19 @@ def api_save_settings():
     payload = request.get_json(silent=True) or {}
     saved = save_settings(payload)
     return jsonify({"ok": True, "settings": saved, "message": "Ayarlar kaydedildi."})
+
+
+@app.post("/api/ai/models")
+def api_ai_models():
+    from src.ai_helper import fetch_available_models
+
+    payload = request.get_json(silent=True) or {}
+    res = fetch_available_models(
+        provider=payload.get("ai_provider", "none"),
+        api_key=payload.get("ai_api_key", ""),
+        ollama_url=payload.get("ollama_url", ""),
+    )
+    return jsonify({"ok": True, **res})
 
 
 @app.post("/api/settings/test-email")
