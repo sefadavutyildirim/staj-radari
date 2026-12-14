@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">SR</div>
+        <div>
+          <div class="brand-name">Staj Radarı</div>
+          <div class="brand-sub">Yerel Başvuru &amp; Takip</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="cv-upload">1. Özgeçmiş (CV) Yükle</button>
+        <button class="nav-btn" data-tab="profile">2. Profil &amp; AI Önerileri</button>
+        <button class="nav-btn" data-tab="radar">3. İlan &amp; Şirket Radarı</button>
+        <button class="nav-btn" data-tab="dashboard">4. Özet &amp; 7 Günlük Sprint</button>
+        <button class="nav-btn" data-tab="settings">5. Gönderim &amp; Paylaşım</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="pill-status" id="sidebarProfileBadge">CV bekleniyor</div>
+        <div class="pill-sub" id="sidebarAiBadge">Motor: Dahili (Ücretsiz)</div>
+        <div class="pill-sub" id="sidebarLimitInfo">Bugün gönderilen: 0 / 25</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- 1. ÖZGEÇMİŞ (CV) YÜKLEME SEKMESİ -->
+      <section class="tab-panel active" id="tab-cv-upload">
+        <header class="page-head">
+          <div>
+            <h1>1. Özgeçmişini (CV) Yükle ve Başla</h1>
+            <p class="muted">Mevcut CV'ni yüklediğinde tüm bilgilerin 2. sekmeye otomatik aktarılır, yapay zeka (veya dahili denetçi) güncellenecek yerleri anında önerir.</p>
+          </div>
+          <button class="btn btn-outline" onclick="switchTab('profile')">Mevcut CV'm Yok, Sıfırdan Oluştur &rarr;</button>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Mevcut CV Dosyanı Yükle</h3>
+            <p class="muted small">Desteklenen biçimler: <strong>PDF, Word (.docx), TXT, MD</strong>. Dosya yalnızca senin bilgisayarında işlenir.</p>
+
+            <label class="dropzone" id="cvDropzone" for="cvFileInput">
+              <div class="dropzone-icon">📄</div>
+              <div class="dropzone-title" id="dropzoneTitle">CV dosyanı buraya sürükle bırak veya seçmek için tıkla</div>
+              <div class="dropzone-sub">PDF veya Word (.docx) önerilir</div>
+              <input type="file" id="cvFileInput" accept=".pdf,.docx,.txt,.md" hidden>
+            </label>
+
+            <div class="row-gap mt-12 wrap">
+              <button class="btn btn-primary" id="btnUploadCv">CV'yi Yükle, Bilgileri Çıkar ve Önerileri Hazırla</button>
+              <span class="small muted" id="uploadProgressText"></span>
+            </div>
+
+            <div id="uploadedCvInfo" class="info-box small mt-12 hidden"></div>
+
+            <hr class="sep">
+            <h3>Nasıl Çalışır?</h3>
+            <ol class="sprint-steps">
+              <li>CV dosyanı yükle; Ad, okul, bölüm, yetkinlik, proje ve deneyimlerin <strong>2. sekmeye otomatik dolsun</strong>.</li>
+              <li>2. sekmede yapay zekanın çıkardığı CV iyileştirme önerilerini gözden geçir, istediklerini onayla ve <strong>güncel PDF CV'ni</strong> üret.</li>
+              <li>3. sekmeden LinkedIn ve İstanbul Teknopark şirketlerini tara, İK e-postalarını bulup başvurunu gönder.</li>
+            </ol>
+          </div>
+
+          <div class="card form-stack">
+            <h3>Yapay Zeka (AI) Hızlı Bağlantı</h3>
+            <p class="muted small">
+              İsteğe bağlıdır: Ücretsiz bir <strong>Gemini</strong> veya <strong>Groq</strong> anahtarı (ya da yerel Ollama) girersen, CV ayrıştırma ve iyileştirme önerileri yapay zeka tarafından çok daha derin yapılır. Boş bırakırsan dahili Türkçe ayrıştırıcı ile ücretsiz çalışır.
+            </p>
+            <div class="status-banner" id="quickAiStatus">Durum: Dahili ücretsiz motor aktif</div>
+
+            <label>Yapay Zeka Sağlayıcısı
+              <select id="quickAiProvider">
+                <option value="none">Kapalı (Ücretsiz Dahili Motor)</option>
+                <option value="gemini">Google Gemini API (Ücretsiz Katman)</option>
+                <option value="groq">Groq API (Ücretsiz Katman)</option>
+                <option value="openai">OpenAI API</option>
+                <option value="ollama">Yerel Ollama (Ücretsiz, Offline)</option>
+              </select>
+            </label>
+            <label>API Anahtarı <span id="quickAiKeyBadge" class="small muted"></span>
+              <input type="password" id="quickAiKey" placeholder="Anahtarın varsa buraya yapıştır">
+            </label>
+            <label>Model Adı (Boş bırakılırsa önerilen kullanılır)
+              <input type="text" id="quickAiModel" placeholder="Örn: gemini-2.5-flash veya llama-3.3-70b-versatile">
+            </label>
+            <div class="row-gap">
+              <button type="button" class="btn btn-secondary" id="btnQuickSaveAi">Yapay Zekayı Kaydet</button>
+            </div>
+
+            <div class="info-box small">
+              <strong>Tek Tıkla Ücretsiz API Anahtarı Al:</strong>
+              <div class="row-gap wrap mt-8">
+                <a class="btn btn-sm btn-outline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini Anahtarı Al (Ücretsiz)</a>
+                <a class="btn btn-sm btn-outline" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Anahtarı Al (Ücretsiz)</a>
+                <a class="btn btn-sm btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Anahtarı</a>
+                <a class="btn btn-sm btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndir (Offline)</a>
+              </div>
+              <p class="small" style="margin:8px 0 0">Google/Groq hesabınla giriş yap &rarr; <em>Create API Key</em>'e tıkla &rarr; anahtarı yukarı yapıştırıp Kaydet'e bas.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. OTOMATİK PROFİL & YAPAY ZEKA ÖNERİLERİ SEKMESİ -->
+      <section class="tab-panel" id="tab-profile">
+        <header class="page-head">
+          <div>
+            <h1>2. Profilim &amp; Yapay Zeka CV Önerileri</h1>
+            <p class="muted">CV'nden çıkarılan bilgiler aşağıda otomatik dolu gelir. Önce önerileri onayla, eksikleri tamamla ve güncel PDF CV'ni üret.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-outline" id="btnGenMasterCv">Genel PDF CV Üret</button>
+            <button class="btn btn-primary" id="btnSaveProfileTop">Profili Kaydet</button>
+          </div>
+        </header>
+
+        <!-- ÜST KART: YAPAY ZEKA CV DENETİMİ VE ÖNERİLER -->
+        <div class="card mb-16">
+          <div class="audit-head wrap">
+            <div>
+              <h3 style="margin:0">Yapay Zeka CV Denetim Raporu &amp; Güncelleme Önerileri</h3>
+              <p class="small muted" style="margin:2px 0 0" id="cvAuditSubtitle">Yüklediğin CV incelenerek güncellenecek yerler aşağıda listelenir.</p>
+            </div>
+            <div class="row-gap wrap">
+              <span class="badge source" id="cvEngineModeBadge">Dahili Motor</span>
+              <span class="score-pill" id="cvScoreBadge">- / 100</span>
+            </div>
+          </div>
+
+          <div id="cvStrengths" class="strength-list"></div>
+          <div id="cvSuggestions" class="suggestion-list"></div>
+
+          <div class="row-between mt-12 wrap">
+            <div class="row-gap wrap">
+              <button class="btn btn-primary" id="btnApplySuggestions">Onayladıklarımı Uygula ve Güncel PDF CV Üret</button>
+              <button class="btn btn-outline" id="btnRefreshAiSug">Yapay Zeka ile Önerileri Yenile</button>
+            </div>
+            <div id="masterCvBox" class="row-gap wrap"></div>
+          </div>
+          <p class="small muted mt-8">İpucu: İstersen bu tek genel CV'yi kullan, istersen <strong>3. İlan &amp; Şirket Radarı</strong> sekmesinde her farklı şirket için tek tıkla <em>Pozisyona Özel CV Üret</em>.</p>
+        </div>
+
+        <!-- ALT KART: CV'DEN OTOMATİK DOLAN PROFİL FORMU -->
+        <form id="profileForm" class="card form-stack">
+          <div class="row-between wrap">
+            <h3 style="margin:0">CV'den Yüklenen Bilgiler &amp; Staj Şartların</h3>
+            <span class="small muted">Eksik veya düzeltmek istediğin alanları düzenleyip kaydedebilirsin.</span>
+          </div>
+
+          <div class="form-grid">
+            <label>Ad Soyad *<input type="text" name="full_name" required placeholder="Örn: Ahmet Yılmaz"></label>
+            <label>E-Posta Adresin *<input type="email" name="email" placeholder="ornek@gmail.com"></label>
+            <label>Telefon<input type="text" name="phone" placeholder="05XX XXX XX XX"></label>
+            <label>LinkedIn Linki<input type="url" name="linkedin" placeholder="https://linkedin.com/in/..."></label>
+            <label>GitHub Linki<input type="url" name="github" placeholder="https://github.com/..."></label>
+            <label>Portföy / Web Sitesi<input type="url" name="portfolio" placeholder="İsteğe bağlı"></label>
+          </div>
+
+          <h3>Eğitim ve Hedef Alanlar</h3>
+          <div class="form-grid">
+            <label>Üniversite *<input type="text" name="university" placeholder="Örn: İstanbul Teknik Üniversitesi"></label>
+            <label>Bölüm *<input type="text" name="department" required placeholder="Örn: Bilgisayar Mühendisliği / Endüstri / İşletme"></label>
+            <label>Sınıf
+              <select name="grade">
+                <option value="1. Sınıf">1. Sınıf</option>
+                <option value="2. Sınıf" selected>2. Sınıf</option>
+                <option value="3. Sınıf">3. Sınıf</option>
+                <option value="4. Sınıf">4. Sınıf</option>
+                <option value="Yeni Mezun">Yeni Mezun</option>
+                <option value="Yüksek Lisans">Yüksek Lisans</option>
+              </select>
+            </label>
+            <label>Genel Not Ortalaması (GNO - İsteğe Bağlı)<input type="text" name="gpa" placeholder="Örn: 3.15 / 4.00"></label>
+          </div>
+
+          <label>Hedeflediğin Staj / İş Pozisyonları (virgülle ayır) *
+            <input type="text" name="target_roles" placeholder="Örn: Veri Analisti Stajyer, İş Analisti Stajyer, Yazılım Stajyer">
+          </label>
+          <label>Bildiğin Araçlar, Programlar ve Yetkinlikler (virgülle ayır)
+            <input type="text" name="skills" placeholder="Örn: Python, SQL, PHP, MySQL, Excel, Git">
+          </label>
+
+          <h3>Staj Şartları ve Konum Tercihi</h3>
+          <div class="form-grid">
+            <label>Staj Türü
+              <select name="internship_type">
+                <option value="zorunlu">Zorunlu Staj</option>
+                <option value="gonullu">Gönüllü Staj</option>
+              </select>
+            </label>
+            <label class="checkbox-box">
+              <input type="checkbox" name="school_insurance" checked>
+              <span>Okul SGK sigortamı karşılıyor (Şirketler için büyük artı!)</span>
+            </label>
+            <label>Dönem
+              <select name="term">
+                <option value="Bahar Dönemi">Bahar Dönemi</option>
+                <option value="Yaz Dönemi">Yaz Dönemi</option>
+                <option value="Güz Dönemi">Güz Dönemi</option>
+                <option value="Uzun Dönem (Yarı Zamanlı)">Uzun Dönem (Yarı Zamanlı)</option>
+              </select>
+            </label>
+            <label>Toplam İş Günü<input type="number" name="work_days" value="20" min="5" max="240"></label>
+            <label>Başlangıç Tarihi<input type="date" name="start_date"></label>
+            <label>Bitiş Tarihi<input type="date" name="end_date"></label>
+            <label>Hedef Şehir<input type="text" name="city" value="İstanbul" placeholder="İstanbul, Ankara, İzmir..."></label>
+            <label>İstanbul Yaka / Bölge Tercihi
+              <select name="district_pref">
+                <option value="Fark etmez">Fark etmez</option>
+                <option value="Avrupa Yakası">Avrupa Yakası</option>
+                <option value="Anadolu Yakası">Anadolu Yakası</option>
+              </select>
+            </label>
+            <label>Özel Semt / Ulaşım Notu<input type="text" name="district_details" placeholder="Örn: Kadıköy, Ataşehir, Maslak, Levent"></label>
+          </div>
+
+          <div class="form-grid-2">
+            <div>
+              <span class="field-title">Çalışma Şekli Tercihi</span>
+              <div class="check-row" id="workModesGroup">
+                <label><input type="checkbox" value="Yüz yüze" checked> Yüz yüze</label>
+                <label><input type="checkbox" value="Hibrit" checked> Hibrit</label>
+                <label><input type="checkbox" value="Uzaktan" checked> Uzaktan</label>
+              </div>
+            </div>
+            <div>
+              <span class="field-title">Öncelikli Şirket Tipleri</span>
+              <div class="check-row" id="companyPrioritiesGroup">
+                <label><input type="checkbox" value="Teknopark" checked> Teknopark</label>
+                <label><input type="checkbox" value="Girişim (Startup)" checked> Girişim (Startup)</label>
+                <label><input type="checkbox" value="Kurumsal" checked> Kurumsal</label>
+                <label><input type="checkbox" value="KOBİ / Ajans" checked> KOBİ / Ajans</label>
+              </div>
+            </div>
+          </div>
+
+          <h3>CV Özeti, Projeler ve Deneyim</h3>
+          <label>Kendini Tanıtma Özeti
+            <textarea name="summary" rows="3" placeholder="CV'den otomatik dolar; boş bırakırsan sistem staj şartlarınla üretir."></textarea>
+          </label>
+          <div class="form-grid-2">
+            <label>Yabancı Diller (virgülle ayır)
+              <input type="text" name="languages" value="Türkçe (Anadil), İngilizce (B2)">
+            </label>
+            <label>Sertifikalar / Kurslar (virgülle ayır)
+              <input type="text" name="certificates" placeholder="İsteğe bağlı">
+            </label>
+          </div>
+
+          <div class="repeat-block">
+            <div class="repeat-head">
+              <strong>Projeler</strong>
+              <button type="button" class="btn btn-sm btn-outline" id="btnAddProject">+ Proje Ekle</button>
+            </div>
+            <div id="projectsList" class="repeat-list"></div>
+          </div>
+
+          <div class="repeat-block">
+            <div class="repeat-head">
+              <strong>Deneyim / Kulüp / Takım Çalışmaları</strong>
+              <button type="button" class="btn btn-sm btn-outline" id="btnAddExp">+ Deneyim Ekle</button>
+            </div>
+            <div id="expList" class="repeat-list"></div>
+          </div>
+
+          <div class="form-actions row-gap wrap">
+            <button type="submit" class="btn btn-primary">Profili Kaydet ve İlanları Puanla</button>
+            <button type="button" class="btn btn-secondary" onclick="switchTab('radar')">3. İlan &amp; Şirket Radarına Geç &rarr;</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 3. İLAN & ŞİRKET RADARI -->
+      <section class="tab-panel" id="tab-radar">
+        <header class="page-head">
+          <div>
+            <h1>3. İlan &amp; Şirket Radarı</h1>
+            <p class="muted">Ücretsiz canlı tarama yap, ilanı açan şirketin İK / info e-postasını çıkar, pozisyona özel CV üret ve başvurunu yönet.</p>
+          </div>
+          <button class="btn btn-secondary" id="btnBatchEmails">E-Postası Eksik Şirketleri Tara</button>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Ücretsiz Canlı İlan &amp; Teknopark Taraması</h3>
+            <div class="form-grid">
+              <label>Arama Kelimesi (boşsa profildeki roller)
+                <input type="text" id="scanKeyword" placeholder="Örn: veri analisti stajyer, yazılım staj">
+              </label>
+              <label>Şehir
+                <input type="text" id="scanCity" value="İstanbul">
+              </label>
+            </div>
+            <div class="check-row mt-8" id="scanSources">
+              <label><input type="checkbox" value="linkedin" checked> LinkedIn (Canlı)</label>
+              <label><input type="checkbox" value="teknopark" checked> Teknopark &amp; İstanbul Teknoloji Şirketleri (Doğrudan İK)</label>
+              <label><input type="checkbox" value="youth_tech" checked> Youthall &amp; Techcareer (Canlı Genç Yetenek / Teknoloji)</label>
+              <label><input type="checkbox" value="web" checked> Eleman.net &amp; Yenibiriş (Canlı Türkiye İlanları)</label>
+              <label><input type="checkbox" value="global_boards" checked> Indeed / Uzaktan Global</label>
+            </div>
+            <div class="mt-12">
+              <button class="btn btn-primary" id="btnRunScan">Tara ve Profilime Göre Puanla</button>
+              <span class="small muted ml-8" id="scanStatusText"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Manuel İlan veya Şirket Ekle</h3>
+            <div class="form-grid">
+              <label>Şirket Adı<input type="text" id="manCompany" placeholder="Örn: ABC Teknoloji"></label>
+              <label>Pozisyon<input type="text" id="manTitle" placeholder="Örn: Bahar Dönemi Stajyeri"></label>
+              <label>İlan veya Şirket Web Linki<input type="url" id="manUrl" placeholder="https://..."></label>
+              <label>Bilinen E-Posta (varsa)<input type="email" id="manEmail" placeholder="ik@sirket.com"></label>
+            </div>
+            <div class="row-between mt-8">
+              <label class="checkbox-inline"><input type="checkbox" id="manAutoEmail" checked> Eklerken şirketin İK / info e-postasını otomatik bul</label>
+              <button class="btn btn-secondary" id="btnAddManual">+ Ekle</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar card mt-16">
+          <div class="filter-tabs" id="statusFilterTabs">
+            <button class="chip-btn active" data-status="tumu">Tümü</button>
+            <button class="chip-btn" data-status="yeni">Yeni</button>
+            <button class="chip-btn" data-status="taslak">Taslak Hazır</button>
+            <button class="chip-btn" data-status="gonderildi">Gönderildi</button>
+            <button class="chip-btn warn" data-status="takip_gerekli">Takip Gerekli (3+ gün)</button>
+            <button class="chip-btn success" data-status="yanit_geldi">Yanıt Geldi</button>
+            <button class="chip-btn success" data-status="mulakat">Mülakat</button>
+          </div>
+          <input type="search" id="radarSearch" class="search-input" placeholder="Şirket, pozisyon veya e-posta ara...">
+        </div>
+
+        <div id="opportunitiesList" class="opp-list"></div>
+      </section>
+
+      <!-- 4. ÖZET & 7 GÜNLÜK SPRINT -->
+      <section class="tab-panel" id="tab-dashboard">
+        <header class="page-head">
+          <div>
+            <h1>4. Staj Sprinti Kontrol Paneli</h1>
+            <p class="muted">Başvuru temponu, takip zamanı gelen şirketleri ve gelen yanıtları tek ekrandan izle.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-secondary" id="btnCheckReplies">Gelen Kutusunu Kontrol Et</button>
+            <a class="btn btn-outline" href="/api/export/csv">Excel / CSV İndir</a>
+          </div>
+        </header>
+
+        <div class="stats-grid" id="statsGrid">
+          <div class="stat-card"><span class="stat-label">Toplam Fırsat</span><strong id="stTotal">0</strong></div>
+          <div class="stat-card"><span class="stat-label">E-Posta Bulunan</span><strong id="stWithEmail">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Hazır Taslak</span><strong id="stDrafts">0</strong></div>
+          <div class="stat-card accent"><span class="stat-label">Gönderilen Başvuru</span><strong id="stSent">0</strong></div>
+          <div class="stat-card warn"><span class="stat-label">Takip Zamanı Gelen</span><strong id="stFollowup">0</strong></div>
+          <div class="stat-card success"><span class="stat-label">Yanıt / Mülakat</span><strong id="stReplies">0</strong></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>7 Günlük Staj Bulma Planı</h3>
+            <p class="muted small">Hedef: Haftada en az 40-60 nitelikli, kişiselleştirilmiş başvuru (açık ilan + teknopark İK e-postası).</p>
+            <div class="progress-wrap">
+              <div class="progress-bar"><div class="progress-fill" id="sprintProgressFill" style="width:0%"></div></div>
+              <span class="small" id="sprintProgressText">0 / 50 başvuru hedefi</span>
+            </div>
+            <ol class="sprint-steps">
+              <li><strong>Gün 1:</strong> 1. sekmeden CV'ni yükle, 2. sekmede otomatik dolan bilgileri ve önerileri onaylayıp Ana PDF CV'ni üret.</li>
+              <li><strong>Gün 1-2:</strong> 3. sekmeden LinkedIn + Teknopark taraması çalıştır, 3.8+ puanlı şirketlerin İK/info e-postalarını bul.</li>
+              <li><strong>Gün 2-5:</strong> Günde 10-15 şirkete (en iyilerine pozisyona özel CV üreterek) başvuru gönder veya `.eml`/Gmail taslaklarıyla yolla.</li>
+              <li><strong>Gün 5-7:</strong> 3 gün geçip yanıt gelmeyenlere tek tıkla kibar takip e-postası at, gelen yanıtları mülakata çevir.</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <h3>Hızlı Aksiyonlar</h3>
+            <div class="quick-list">
+              <button class="quick-item" onclick="switchTab('cv-upload')">
+                <strong>Yeni CV Yükle / Değiştir</strong>
+                <span>PDF veya Word CV yükleyip bilgileri yeniden çıkar</span>
+              </button>
+              <button class="quick-item" onclick="switchTab('profile')">
+                <strong>Profil ve AI Önerilerini İncele</strong>
+                <span>Önerileri onayla ve güncel PDF CV üret</span>
+              </button>
+              <button class="quick-item" onclick="switchTab('radar')">
+                <strong>Canlı İlan &amp; Teknopark Taraması</strong>
+                <span>LinkedIn, web ilanları ve teknopark şirketlerini ücretsiz tara</span>
+              </button>
+              <button class="quick-item" onclick="switchTab('settings')">
+                <strong>Arkadaşına Temiz Zip Gönder</strong>
+                <span>Kendi CV ve şifrelerini dışarıda bırakarak paylaşım paketi indir</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. GÖNDERİM, TAKİP AYARLARI & PAYLAŞIM -->
+      <section class="tab-panel" id="tab-settings">
+        <header class="page-head">
+          <div>
+            <h1>5. Gönderim Seçenekleri, Yapay Zeka ve Paylaşım</h1>
+            <p class="muted">İstersen hiçbir şifre vermeden taslaklarla ilerle; istersen kendi e-postanı bağlayıp tek tıkla gönder ve yanıtları takip et.</p>
+          </div>
+        </header>
+
+        <form id="settingsForm" class="two-col">
+          <div class="card form-stack">
+            <h3>E-Posta Gönderim ve Takip Tercihi</h3>
+            <label>Varsayılan Gönderim Yöntemi
+              <select name="send_mode" id="sendModeSelect">
+                <option value="draft">Şifre Vermeden Taslak Kullan (.eml + Gmail/Outlook Web + Kopyala)</option>
+                <option value="smtp">Kendi E-Postamla Doğrudan Gönder + Yanıt Takibi (SMTP / IMAP)</option>
+              </select>
+            </label>
+
+            <div class="info-box small">
+              <strong>Gmail için Uygulama Şifresi nasıl alınır?</strong><br>
+              1. Google Hesabım &gt; Güvenlik &gt; 2 Adımlı Doğrulama'yı aç.<br>
+              2. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener"><strong>Uygulama Şifreleri sayfasını aç</strong></a> ve "Staj Radarı" adıyla 16 haneli şifre oluştur.<br>
+              3. Normal Gmail şifreni değil, bu 16 haneli şifreyi aşağıya gir. Şifren yalnız kendi bilgisayarında saklanır.
+            </div>
+
+            <div class="form-grid">
+              <label>Gönderici E-Posta (SMTP Kullanıcı)<input type="email" name="smtp_user" placeholder="seninmailin@gmail.com"></label>
+              <label>Uygulama Şifresi <span id="smtpPassBadge" class="small muted"></span><input type="password" name="smtp_password" placeholder="Boş bırakırsan mevcut şifre korunur"></label>
+              <label>SMTP Sunucu<input type="text" name="smtp_host" value="smtp.gmail.com"></label>
+              <label>SMTP Port<input type="number" name="smtp_port" value="587"></label>
+              <label>IMAP Sunucu (Yanıt Takibi)<input type="text" name="imap_host" value="imap.gmail.com"></label>
+              <label>IMAP Port<input type="number" name="imap_port" value="993"></label>
+              <label>Günlük Güvenli Gönderim Limiti<input type="number" name="daily_email_limit" value="25" min="1" max="60"></label>
+              <label>Takip Hatırlatma Süresi (Gün)<input type="number" name="followup_days" value="3" min="1" max="14"></label>
+            </div>
+
+            <div class="row-gap">
+              <button type="submit" class="btn btn-primary">Ayarları Kaydet</button>
+              <button type="button" class="btn btn-outline" id="btnTestEmail">Kendime Test E-Postası Gönder</button>
+            </div>
+          </div>
+
+          <div class="stack-col">
+            <div class="card form-stack">
+              <h3>İsteğe Bağlı Yapay Zeka Desteği</h3>
+              <p class="muted small">Tamamen isteğe bağlı! Kapalı bırakırsan dahili Türkçe şablon ve ayrıştırıcı ücretsiz olarak sorunsuz çalışır. Ücretsiz Gemini / Groq veya yerel Ollama eklersen CV ayrıştırma, öneriler ve e-postalar yapay zeka ile derinleşir.</p>
+              <label>Yapay Zeka Sağlayıcısı
+                <select name="ai_provider">
+                  <option value="none">Kapalı (Tamamen Ücretsiz Dahili Motor)</option>
+                  <option value="gemini">Google Gemini API (Ücretsiz Katman)</option>
+                  <option value="groq">Groq API (Ücretsiz Katman)</option>
+                  <option value="openai">OpenAI API</option>
+                  <option value="ollama">Yerel Ollama (Ücretsiz, Offline)</option>
+                </select>
+              </label>
+              <label>API Anahtarı <span id="aiKeyBadge" class="small muted"></span>
+                <input type="password" name="ai_api_key" placeholder="Boş bırakırsan mevcut anahtar korunur">
+              </label>
+              <label>Model Adı (Boş bırakılırsa önerilen varsayılan kullanılır)
+                <input type="text" name="ai_model" placeholder="Örn: gemini-2.5-flash veya llama-3.3-70b-versatile">
+              </label>
+              <label>Ollama Adresi (Yalnız Ollama için)
+                <input type="text" name="ollama_url" value="http://127.0.0.1:11434">
+              </label>
+              <div class="row-gap wrap">
+                <a class="btn btn-sm btn-outline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini Anahtarı Al</a>
+                <a class="btn btn-sm btn-outline" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Anahtarı Al</a>
+                <a class="btn btn-sm btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Anahtarı</a>
+                <a class="btn btn-sm btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndir</a>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Arkadaşlarına Paylaş &amp; Veri Yönetimi</h3>
+              <p class="muted small">Bu düğme senin CV, profil, başvuru ve şifre dosyalarını otomatik dışarıda bırakarak arkadaşlarına zipleyip gönderebileceğin tertemiz paketi indirir.</p>
+              <div class="row-gap mt-8 wrap">
+                <a class="btn btn-secondary" href="/api/share/clean-zip">Arkadaşıma Göndermek İçin Temiz Zip İndir</a>
+                <button type="button" class="btn btn-danger-outline" id="btnResetAll">Tüm Kişisel Verilerimi Sıfırla</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- BAŞVURU & E-POSTA MODALI -->
+  <div id="mailModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeMailModal()"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h2 id="modalTitle">Başvuru Hazırla</h2>
+          <p class="small muted" id="modalSubtitle"></p>
+        </div>
+        <button class="icon-btn" onclick="closeMailModal()">✕</button>
+      </div>
+
+      <div class="modal-body form-stack">
+        <div class="form-grid">
+          <label>Alıcı E-Posta Adresi
+            <input type="email" id="modalToEmail" placeholder="ik@sirket.com">
+          </label>
+          <label>Eklenecek Özgeçmiş (CV)
+            <select id="modalCvChoice">
+              <option value="auto">Otomatik (Pozisyona Özel CV varsa onu, yoksa Ana CV)</option>
+              <option value="master">Genel Ana CV (PDF)</option>
+              <option value="custom">Bu Pozisyona Özel CV (PDF)</option>
+            </select>
+          </label>
+          <label>E-Posta Dili
+            <select id="modalLang">
+              <option value="tr">Türkçe (Kısa &amp; Net)</option>
+              <option value="en">İngilizce (Global / İngilizce İlanlar)</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="modalEmailPills" class="pill-row"></div>
+
+        <label>E-Posta Konusu
+          <input type="text" id="modalSubject">
+        </label>
+        <label>E-Posta Metni (~110 kelime yüksek dönüşlü format)
+          <textarea id="modalBody" rows="10"></textarea>
+        </label>
+        <div class="small muted" id="modalAttachmentInfo"></div>
+
+        <div class="send-options-box">
+          <div class="send-option-title">Gönderim Seçenekleri &amp; Çok Kanallı Takip</div>
+          <div class="row-gap wrap">
+            <button class="btn btn-primary" id="btnModalSendSmtp">Doğrudan Gönder (SMTP)</button>
+            <button class="btn btn-secondary" id="btnModalDownloadEml">Ekli CV'li .eml Taslak İndir</button>
+            <a class="btn btn-outline" id="btnModalGmail" target="_blank" rel="noopener">Gmail Web'de Aç</a>
+            <a class="btn btn-outline" id="btnModalOutlook" target="_blank" rel="noopener">Outlook Web'de Aç</a>
+            <button class="btn btn-outline" id="btnModalCopy">Metni Kopyala</button>
+            <button class="btn btn-outline" id="btnModalCopyLinkedin">LinkedIn Kısa Mesajı Kopyala</button>
+            <button class="btn btn-success-outline" id="btnModalMarkSent">Gönderildi İşaretle</button>
+          </div>
+          <p class="small muted mt-8" id="modalSendHint"></p>
+          <p class="small muted" style="margin:4px 0 0">İpucu: En yüksek yanıt oranı Salı-Çarşamba 09:00-11:30 arasıdır. 3 gün dönüş gelmezse tek bir kibar hatırlatma + LinkedIn kısa mesajı at.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MÜLAKAT HAZIRLIĞI MODALI -->
+  <div id="interviewModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeInterviewModal()"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h2 id="ivModalTitle">Mülakat Hazırlığı</h2>
+          <p class="small muted" id="ivModalSubtitle"></p>
+        </div>
+        <button class="icon-btn" onclick="closeInterviewModal()">✕</button>
+      </div>
+      <div class="modal-body form-stack" id="ivModalBody"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Gizli dosyalar ve kişisel veriler
+.env
+.env.*
+!.env.example
+credentials.json
+token.json
+*.keystore
+
+# Kullanıcı verileri (asla repoya veya paylaşıma girmez)
+data/
+output/
+*.zip
+
+# Python ve ortam
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.DS_Store
+Thumbs.db

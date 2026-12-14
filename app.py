@@ -1,0 +1,763 @@
+"""Staj Radarı - Yerel Web Uygulaması ve API Sunucusu."""
+from __future__ import annotations
+
+import csv
+import io
+import os
+import shutil
+import threading
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, jsonify, render_template, request, send_file
+
+from scripts.paketle import create_clean_share_zip
+from src import config
+from src.config import (
+    ensure_dirs,
+    load_profile,
+    load_settings,
+    save_profile,
+    save_settings,
+)
+from src.cv_engine import (
+    analyze_cv,
+    apply_approved_suggestions,
+    extract_structured_profile_from_cv,
+    extract_text_from_file,
+    generate_ai_suggestions_for_profile,
+    generate_cv_files,
+)
+from src.db import (
+    delete_opportunity,
+    get_dashboard_stats,
+    get_opportunity,
+    init_db,
+    list_opportunities,
+    update_opportunity,
+    upsert_opportunity,
+)
+from src.email_finder import discover_company_emails
+from src.job_finder import (
+    fetch_manual_url_info,
+    score_opportunity,
+    search_indeed_and_global_boards,
+    search_linkedin_guest,
+    search_teknopark_companies,
+    search_web_internships,
+    search_youth_tech_portals,
+)
+from src.mailer import (
+    build_compose_links,
+    build_linkedin_note,
+    check_imap_replies,
+    create_eml_draft,
+    draft_application_email,
+    generate_interview_prep,
+    send_opportunity_email,
+    send_test_email,
+)
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # 15 MB CV yükleme sınırı
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+
+
+@app.after_request
+def _disable_browser_cache(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+ensure_dirs()
+init_db()
+
+
+def _safe_file_inside(base: Path, filename: str) -> Path | None:
+    target = (base / Path(filename).name).resolve()
+    try:
+        target.relative_to(base.resolve())
+        return target if target.exists() else None
+    except ValueError:
+        return None
+
+
+@app.get("/")
+def index() -> str:
+    return render_template("index.html")
+
+
+@app.get("/api/bootstrap")
+def api_bootstrap():
+    profile = load_profile()
+    settings = load_settings(mask_secrets=True)
+    stats = get_dashboard_stats(followup_days=settings.get("followup_days", 3))
+    cv_audit = analyze_cv(profile)
+    return jsonify(
+        {
+            "profile": profile,
+            "settings": settings,
+            "stats": stats,
+            "cv_audit": cv_audit,
+        }
+    )
+
+
+# ----------------- PROFİL -----------------
+
+
+@app.post("/api/profile")
+def api_save_profile():
+    payload = request.get_json(silent=True) or {}
+    # Virgülle ayrılmış alanları listeye çevir
+    for list_field in ("target_roles", "skills", "languages", "certificates", "work_modes", "company_priorities"):
+        if list_field in payload and isinstance(payload[list_field], str):
+            payload[list_field] = [x.strip() for x in payload[list_field].split(",") if x.strip()]
+    if "work_days" in payload:
+        try:
+            payload["work_days"] = int(payload["work_days"])
+        except (TypeError, ValueError):
+            payload["work_days"] = 20
+    payload["completed"] = bool(payload.get("full_name") and (payload.get("department") or payload.get("target_roles")))
+    profile = save_profile(payload)
+
+    # Mevcut ilanları yeni profile göre yeniden puanla
+    for opp in list_opportunities():
+        sc, reasons = score_opportunity(opp, profile)
+        update_opportunity(opp["id"], {"score": sc, "score_reasons": reasons})
+
+    return jsonify({"ok": True, "profile": profile, "cv_audit": analyze_cv(profile)})
+
+
+# ----------------- CV MOTORU -----------------
+
+
+@app.post("/api/cv/upload")
+def api_upload_cv():
+    if "file" not in request.files:
+        return jsonify({"ok": False, "message": "Dosya seçilmedi."}), 400
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"ok": False, "message": "Geçerli bir dosya adı yok."}), 400
+
+    ext = Path(f.filename).suffix.lower()
+    if ext not in (".pdf", ".docx", ".txt", ".md"):
+        return jsonify({"ok": False, "message": "Yalnız PDF, DOCX, TXT veya MD yükleyebilirsin."}), 400
+
+    ensure_dirs()
+    save_name = f"yuklenen_cv{ext}"
+    dest = config.UPLOAD_DIR / save_name
+    f.save(str(dest))
+
+    try:
+        text = extract_text_from_file(dest)
+    except Exception as exc:
+        return jsonify({"ok": False, "message": f"CV okunamadı: {exc}"}), 400
+
+    parsed_bundle = extract_structured_profile_from_cv(text)
+    extracted = parsed_bundle["profile_fields"]
+    ai_suggestions = parsed_bundle["ai_suggestions"]
+    ai_powered = parsed_bundle["ai_powered"]
+
+    profile = load_profile()
+    updates: dict[str, Any] = {
+        "has_existing_cv": True,
+        "existing_cv_filename": f.filename,
+        "existing_cv_text": text,
+        "ai_cv_suggestions": ai_suggestions,
+        "ai_cv_powered": ai_powered,
+    }
+    # CV'den çıkarılan tüm anlamlı alanları otomatik profile doldur
+    for k, v in extracted.items():
+        if v not in (None, "", []):
+            updates[k] = v
+
+    if updates.get("full_name") and (updates.get("department") or updates.get("target_roles")):
+        updates["completed"] = True
+
+    profile = save_profile(updates)
+
+    # Mevcut ilanları yeni profile göre yeniden puanla
+    for opp in list_opportunities():
+        sc, reasons = score_opportunity(opp, profile)
+        update_opportunity(opp["id"], {"score": sc, "score_reasons": reasons})
+
+    audit = analyze_cv(profile, text)
+    return jsonify(
+        {
+            "ok": True,
+            "profile": profile,
+            "cv_audit": audit,
+            "extracted": extracted,
+            "ai_powered": ai_powered,
+            "filled_count": len([k for k, v in extracted.items() if v not in (None, "", [])]),
+            "message": (
+                f"CV okundu! {len([k for k, v in extracted.items() if v not in (None, '', [])])} alan otomatik dolduruldu "
+                + ("ve yapay zeka önerileri hazırlandı." if ai_powered else "ve denetim önerileri hazırlandı.")
+            ),
+        }
+    )
+
+
+@app.post("/api/cv/refresh-ai-suggestions")
+def api_refresh_ai_suggestions():
+    profile = load_profile()
+    sugs = generate_ai_suggestions_for_profile(profile)
+    if not sugs:
+        return jsonify(
+            {
+                "ok": False,
+                "message": "Yapay zeka sağlayıcısı bağlı değil veya yanıt alınamadı. 1. sekmeden ya da Ayarlar'dan ücretsiz Gemini/Groq/Ollama ekleyebilirsin.",
+            }
+        )
+    saved = save_profile({"ai_cv_suggestions": sugs, "ai_cv_powered": True})
+    return jsonify(
+        {
+            "ok": True,
+            "profile": saved,
+            "cv_audit": analyze_cv(saved),
+            "message": f"Yapay zeka {len(sugs)} yeni iyileştirme önerisi üretti.",
+        }
+    )
+
+
+@app.post("/api/cv/apply-suggestions")
+def api_apply_cv_suggestions():
+    payload = request.get_json(silent=True) or {}
+    approved_ids = payload.get("approved_ids") or []
+    profile = load_profile()
+    updated = apply_approved_suggestions(profile, approved_ids)
+    files = generate_cv_files(updated, opportunity=None)
+    updated["master_cv_pdf"] = files["pdf_filename"]
+    updated["master_cv_docx"] = files["docx_filename"]
+    updated["master_cv_html"] = files["html_filename"]
+    saved = save_profile(updated)
+    return jsonify(
+        {
+            "ok": True,
+            "profile": saved,
+            "files": files,
+            "cv_audit": analyze_cv(saved),
+            "message": "Onayladığın iyileştirmeler uygulandı; Harvard/ATS uyumlu PDF + Word (.docx) CV oluşturuldu.",
+        }
+    )
+
+
+@app.post("/api/cv/generate-master")
+def api_generate_master_cv():
+    profile = load_profile()
+    files = generate_cv_files(profile, opportunity=None)
+    saved = save_profile(
+        {
+            "master_cv_pdf": files["pdf_filename"],
+            "master_cv_docx": files["docx_filename"],
+            "master_cv_html": files["html_filename"],
+        }
+    )
+    return jsonify({"ok": True, "profile": saved, "files": files, "message": "Harvard/ATS uyumlu Genel CV (PDF + Word + HTML) üretildi."})
+
+
+@app.post("/api/opportunities/<int:opp_id>/tailor-cv")
+def api_tailor_cv(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    profile = load_profile()
+    files = generate_cv_files(profile, opportunity=opp)
+    updated = update_opportunity(opp_id, {"custom_cv_path": files["pdf_filename"]})
+    return jsonify(
+        {
+            "ok": True,
+            "opportunity": updated,
+            "files": files,
+            "message": f"{opp['company_name']} pozisyonuna özel PDF CV oluşturuldu.",
+        }
+    )
+
+
+@app.get("/files/cv/<path:filename>")
+def serve_cv_file(filename: str):
+    target = _safe_file_inside(config.CV_DIR, filename)
+    if not target:
+        return "Dosya bulunamadı", 404
+    as_download = request.args.get("download") == "1"
+    return send_file(target, as_attachment=as_download)
+
+
+@app.get("/files/drafts/<path:filename>")
+def serve_draft_file(filename: str):
+    target = _safe_file_inside(config.DRAFTS_DIR, filename)
+    if not target:
+        return "Taslak bulunamadı", 404
+    return send_file(target, as_attachment=True, download_name=target.name)
+
+
+# ----------------- İLAN VE ŞİRKET RADARI -----------------
+
+
+@app.get("/api/opportunities")
+def api_list_opportunities():
+    status = request.args.get("status", "tumu")
+    search = request.args.get("search", "")
+    settings = load_settings(mask_secrets=True)
+    items = list_opportunities(
+        status=status,
+        search=search,
+        followup_days=settings.get("followup_days", 3),
+    )
+    stats = get_dashboard_stats(followup_days=settings.get("followup_days", 3))
+    return jsonify({"items": items, "stats": stats})
+
+
+@app.post("/api/opportunities/scan")
+def api_scan_opportunities():
+    payload = request.get_json(silent=True) or {}
+    profile = load_profile()
+
+    sources = payload.get("sources") or ["linkedin", "teknopark", "youth_tech", "web", "global_boards"]
+    custom_kw = (payload.get("keyword") or "").strip()
+    city = (payload.get("city") or profile.get("city") or "İstanbul").strip()
+    limit = min(30, max(5, int(payload.get("limit") or 15)))
+
+    keywords = [custom_kw] if custom_kw else list(profile.get("target_roles") or [])
+    if not keywords and profile.get("department"):
+        keywords = [profile["department"]]
+    if not keywords:
+        keywords = ["stajyer"]
+
+    raw_items: list[dict[str, Any]] = []
+    source_counts: dict[str, int] = {}
+
+    if "linkedin" in sources:
+        loc_q = f"{city}, Turkey" if "turkey" not in city.lower() else city
+        found = search_linkedin_guest(keywords, location=loc_q, limit=limit)
+        source_counts["LinkedIn"] = len(found)
+        raw_items.extend(found)
+
+    if "teknopark" in sources:
+        found = search_teknopark_companies(
+            keywords,
+            city=city,
+            district_pref=profile.get("district_pref", "Fark etmez"),
+            limit=limit,
+        )
+        source_counts["Teknopark"] = len(found)
+        raw_items.extend(found)
+
+    if "youth_tech" in sources:
+        found = search_youth_tech_portals(keywords, city=city, limit=limit)
+        source_counts["Genç Yetenek"] = len(found)
+        raw_items.extend(found)
+
+    if "web" in sources:
+        found = search_web_internships(keywords, city=city, limit=limit)
+        source_counts["TR Siteleri"] = len(found)
+        raw_items.extend(found)
+
+    if "global_boards" in sources:
+        found = search_indeed_and_global_boards(keywords, city=city, limit=limit)
+        source_counts["Indeed/Global"] = len(found)
+        raw_items.extend(found)
+
+    added = 0
+    updated_count = 0
+    for item in raw_items:
+        sc, reasons = score_opportunity(item, profile)
+        item["score"] = sc
+        item["score_reasons"] = reasons
+        _, is_new = upsert_opportunity(item)
+        if is_new:
+            added += 1
+        else:
+            updated_count += 1
+
+    breakdown = " · ".join(f"{k}: {v}" for k, v in source_counts.items())
+    return jsonify(
+        {
+            "ok": True,
+            "added": added,
+            "updated": updated_count,
+            "source_counts": source_counts,
+            "message": f"Tarama bitti: {added} yeni, {updated_count} güncel ({breakdown}).",
+        }
+    )
+
+
+@app.post("/api/opportunities/manual")
+def api_add_manual_opportunity():
+    payload = request.get_json(silent=True) or {}
+    profile = load_profile()
+    url = (payload.get("url") or "").strip()
+    company = (payload.get("company_name") or "").strip()
+    title = (payload.get("title") or "").strip()
+
+    if not url and not company:
+        return jsonify({"ok": False, "message": "En azından şirket adı veya ilan bağlantısı gir."}), 400
+
+    info = fetch_manual_url_info(url=url, company_name=company, title=title)
+    if payload.get("location"):
+        info["location"] = payload["location"].strip()
+    else:
+        info["location"] = profile.get("city", "İstanbul")
+    if payload.get("company_type"):
+        info["company_type"] = payload["company_type"].strip()
+    if payload.get("description"):
+        info["description"] = payload["description"].strip()
+    if payload.get("website"):
+        info["website"] = payload["website"].strip()
+    if payload.get("selected_email"):
+        info["selected_email"] = payload["selected_email"].strip()
+
+    sc, reasons = score_opportunity(info, profile)
+    info["score"] = sc
+    info["score_reasons"] = reasons
+    opp, is_new = upsert_opportunity(info)
+
+    # İstenirse eklerken e-postasını da bul
+    if payload.get("auto_find_email") and not opp.get("selected_email"):
+        found = discover_company_emails(
+            opp["company_name"],
+            known_website=opp.get("website", ""),
+            city=profile.get("city", "İstanbul"),
+        )
+        opp = update_opportunity(
+            opp["id"],
+            {
+                "website": found["website"],
+                "found_emails": found["emails"],
+                "selected_email": found["selected_email"],
+            },
+        ) or opp
+
+    return jsonify({"ok": True, "opportunity": opp, "is_new": is_new})
+
+
+@app.patch("/api/opportunities/<int:opp_id>")
+def api_update_opportunity(opp_id: int):
+    payload = request.get_json(silent=True) or {}
+    if payload.get("status") == "gonderildi" and not payload.get("sent_at"):
+        opp = get_opportunity(opp_id)
+        if opp and not opp.get("sent_at"):
+            payload["sent_at"] = datetime.now().isoformat(timespec="seconds")
+    updated = update_opportunity(opp_id, payload)
+    if not updated:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    return jsonify({"ok": True, "opportunity": updated})
+
+
+@app.delete("/api/opportunities/<int:opp_id>")
+def api_delete_opportunity(opp_id: int):
+    ok = delete_opportunity(opp_id)
+    return jsonify({"ok": ok})
+
+
+# ----------------- ŞİRKET E-POSTA BULUCU -----------------
+
+
+@app.post("/api/opportunities/<int:opp_id>/find-email")
+def api_find_email(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    payload = request.get_json(silent=True) or {}
+    profile = load_profile()
+    known_site = (payload.get("website") or opp.get("website") or "").strip()
+
+    res = discover_company_emails(
+        opp["company_name"],
+        known_website=known_site,
+        city=profile.get("city", "İstanbul"),
+    )
+    updated = update_opportunity(
+        opp_id,
+        {
+            "website": res["website"],
+            "found_emails": res["emails"],
+            "selected_email": res["selected_email"] or opp.get("selected_email", ""),
+        },
+    )
+    return jsonify({"ok": True, "opportunity": updated, "result": res})
+
+
+@app.post("/api/opportunities/batch-find-emails")
+def api_batch_find_emails():
+    payload = request.get_json(silent=True) or {}
+    max_count = min(15, max(1, int(payload.get("max_count") or 8)))
+    profile = load_profile()
+    items = [o for o in list_opportunities() if not (o.get("selected_email") or "").strip()][:max_count]
+
+    found_count = 0
+    for opp in items:
+        res = discover_company_emails(
+            opp["company_name"],
+            known_website=opp.get("website", ""),
+            city=profile.get("city", "İstanbul"),
+        )
+        update_opportunity(
+            opp["id"],
+            {
+                "website": res["website"],
+                "found_emails": res["emails"],
+                "selected_email": res["selected_email"],
+            },
+        )
+        if res["selected_email"]:
+            found_count += 1
+
+    return jsonify(
+        {
+            "ok": True,
+            "checked": len(items),
+            "found": found_count,
+            "message": f"{len(items)} şirket tarandı, {found_count} şirket için e-posta adresi bulundu.",
+        }
+    )
+
+
+# ----------------- TASLAK, GÖNDERİM VE TAKİP -----------------
+
+
+def _resolve_cv_attachment(profile: dict[str, Any], opp: dict[str, Any], cv_choice: str) -> str:
+    if cv_choice == "custom" and opp.get("custom_cv_path"):
+        p = config.CV_DIR / Path(opp["custom_cv_path"]).name
+        if p.exists():
+            return str(p)
+    if cv_choice == "master" and profile.get("master_cv_pdf"):
+        p = config.CV_DIR / Path(profile["master_cv_pdf"]).name
+        if p.exists():
+            return str(p)
+    # Otomatik seçim: özel CV varsa onu, yoksa ana CV'yi, o da yoksa üret
+    if opp.get("custom_cv_path"):
+        p = config.CV_DIR / Path(opp["custom_cv_path"]).name
+        if p.exists():
+            return str(p)
+    if profile.get("master_cv_pdf"):
+        p = config.CV_DIR / Path(profile["master_cv_pdf"]).name
+        if p.exists():
+            return str(p)
+    if profile.get("full_name"):
+        files = generate_cv_files(profile, opportunity=None)
+        save_profile({"master_cv_pdf": files["pdf_filename"], "master_cv_html": files["html_filename"]})
+        return files["pdf_path"]
+    return ""
+
+
+@app.post("/api/opportunities/<int:opp_id>/prepare-draft")
+def api_prepare_draft(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    payload = request.get_json(silent=True) or {}
+    profile = load_profile()
+    is_followup = bool(payload.get("is_followup"))
+    cv_choice = payload.get("cv_choice", "auto")
+    lang = payload.get("lang", "auto")
+
+    draft = draft_application_email(profile, opp, is_followup=is_followup, lang=lang)
+    subject = (payload.get("subject") or draft["subject"]).strip()
+    body = (payload.get("body") or draft["body"]).strip()
+    to_email = (payload.get("to_email") or opp.get("selected_email") or "").strip()
+
+    attachment = _resolve_cv_attachment(profile, opp, cv_choice)
+    eml_path = create_eml_draft(
+        opp_id=opp_id,
+        company_name=opp["company_name"],
+        sender_email=profile.get("email", ""),
+        to_email=to_email,
+        subject=subject,
+        body=body,
+        attachment_path=attachment,
+    )
+    eml_name = Path(eml_path).name
+
+    new_status = opp["status"]
+    if opp["status"] == "yeni":
+        new_status = "taslak"
+
+    updated = update_opportunity(
+        opp_id,
+        {
+            "selected_email": to_email,
+            "draft_subject": subject,
+            "draft_body": body,
+            "eml_path": eml_name,
+            "status": new_status,
+        },
+    )
+    links = build_compose_links(to_email, subject, body)
+    return jsonify(
+        {
+            "ok": True,
+            "opportunity": updated,
+            "subject": subject,
+            "body": body,
+            "lang": draft.get("lang", "tr"),
+            "to_email": to_email,
+            "attachment_filename": Path(attachment).name if attachment else "",
+            "eml_filename": eml_name,
+            "linkedin_note": build_linkedin_note(profile, opp),
+            "links": links,
+        }
+    )
+
+
+@app.post("/api/opportunities/<int:opp_id>/interview-prep")
+def api_interview_prep(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    profile = load_profile()
+    prep = generate_interview_prep(profile, opp)
+    return jsonify({"ok": True, "prep": prep})
+
+
+@app.post("/api/opportunities/<int:opp_id>/send")
+def api_send_opportunity(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    payload = request.get_json(silent=True) or {}
+    profile = load_profile()
+
+    to_email = (payload.get("to_email") or opp.get("selected_email") or "").strip()
+    subject = (payload.get("subject") or opp.get("draft_subject") or "").strip()
+    body = (payload.get("body") or opp.get("draft_body") or "").strip()
+    is_followup = bool(payload.get("is_followup"))
+    force_resend = bool(payload.get("force_resend"))
+    cv_choice = payload.get("cv_choice", "auto")
+
+    if not subject or not body:
+        draft = draft_application_email(profile, opp, is_followup=is_followup)
+        subject = subject or draft["subject"]
+        body = body or draft["body"]
+
+    attachment = _resolve_cv_attachment(profile, opp, cv_choice)
+    result = send_opportunity_email(
+        opportunity=opp,
+        to_email=to_email,
+        subject=subject,
+        body=body,
+        attachment_path=attachment,
+        is_followup=is_followup,
+        force_resend=force_resend,
+    )
+    updated = get_opportunity(opp_id)
+    return jsonify({**result, "opportunity": updated})
+
+
+@app.post("/api/tracker/check-replies")
+def api_check_replies():
+    items = list_opportunities()
+    res = check_imap_replies(items)
+    return jsonify(res)
+
+
+@app.get("/api/export/csv")
+def api_export_csv():
+    items = list_opportunities()
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow(
+        [
+            "ID",
+            "Şirket",
+            "Pozisyon",
+            "Puan",
+            "Durum",
+            "Kaynak",
+            "Konum",
+            "Web Sitesi",
+            "Seçili E-Posta",
+            "Gönderim Tarihi",
+            "Yanıt Özeti",
+            "İlan Linki",
+            "Notlar",
+        ]
+    )
+    for o in items:
+        writer.writerow(
+            [
+                o["id"],
+                o["company_name"],
+                o["title"],
+                o["score"],
+                o["status"],
+                o["source"],
+                o["location"],
+                o["website"],
+                o["selected_email"],
+                o["sent_at"],
+                o["reply_snippet"],
+                o["url"],
+                o["notes"],
+            ]
+        )
+    # Excel'de Türkçe karakterler düzgün açılsın diye UTF-8 BOM
+    raw = ("\ufeff" + output.getvalue()).encode("utf-8")
+    return send_file(
+        io.BytesIO(raw),
+        mimetype="text/csv; charset=utf-8",
+        as_attachment=True,
+        download_name=f"staj_radari_takip_{datetime.now().strftime('%Y%m%d')}.csv",
+    )
+
+
+# ----------------- AYARLAR, PAYLAŞIM VE SIFIRLAMA -----------------
+
+
+@app.post("/api/settings")
+def api_save_settings():
+    payload = request.get_json(silent=True) or {}
+    saved = save_settings(payload)
+    return jsonify({"ok": True, "settings": saved, "message": "Ayarlar kaydedildi."})
+
+
+@app.post("/api/settings/test-email")
+def api_test_email():
+    payload = request.get_json(silent=True) or {}
+    res = send_test_email(payload.get("to_email", ""))
+    return jsonify(res)
+
+
+@app.get("/api/share/clean-zip")
+def api_download_clean_zip():
+    zip_path = create_clean_share_zip()
+    return send_file(zip_path, as_attachment=True, download_name="staj-radari-paylasim.zip")
+
+
+@app.post("/api/reset-data")
+def api_reset_data():
+    """Tüm kişisel profil, CV, taslak ve başvuru verilerini yerelden temizler."""
+    if config.DATA_DIR.exists():
+        shutil.rmtree(config.DATA_DIR, ignore_errors=True)
+    ensure_dirs()
+    init_db()
+    return jsonify({"ok": True, "message": "Tüm kişisel veriler temizlendi. Sistem sıfır durumuna döndü."})
+
+
+def main() -> None:
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+    port = int(os.environ.get("STAJ_RADARI_PORT", "8765"))
+    url = f"http://127.0.0.1:{port}"
+    print(f"\n  Staj Radari calisiyor: {url}")
+    print("  Kapatmak icin bu pencereyi kapatabilir veya Ctrl+C yapabilirsin.\n")
+
+    if os.environ.get("STAJ_RADARI_NO_BROWSER") != "1":
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+
+    app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
+
+
+if __name__ == "__main__":
+    main()

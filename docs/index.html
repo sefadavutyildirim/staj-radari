@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staj Radarı - Türkiye Odaklı Açık Kaynak Staj &amp; İş Başvuru Aracı</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --accent: #0f766e;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.6;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%);
+      color: #fff;
+      padding: 64px 20px 56px;
+      text-align: center;
+    }
+    .container { max-width: 1020px; margin: 0 auto; padding: 0 20px; }
+    .tag {
+      display: inline-block;
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.25);
+      padding: 5px 14px;
+      border-radius: 99px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .hero h1 { margin: 0 0 14px; font-size: clamp(28px, 5vw, 44px); line-height: 1.15; }
+    .hero p { max-width: 680px; margin: 0 auto 28px; color: #dbeafe; font-size: 17px; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 22px; border-radius: 10px; font-weight: 700; font-size: 15px;
+      text-decoration: none; cursor: pointer; transition: transform .12s, background .15s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-white { background: #fff; color: #0f172a; }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.3); }
+    .btn-primary { background: var(--primary); color: #fff; font-size: 13.5px; padding: 9px 14px; }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid #cbd5e1; font-size: 13.5px; padding: 9px 14px; }
+
+    section { padding: 48px 0; }
+    h2 { font-size: 26px; margin: 0 0 10px; }
+    .sub { color: var(--muted); margin: 0 0 24px; font-size: 15.5px; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: 0 2px 10px rgba(15,23,42,0.04);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 17px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    .step-num {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: #eff6ff; color: var(--primary);
+      display: grid; place-items: center; font-weight: 800; margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block; font-size: 12px; font-weight: 700;
+      padding: 3px 9px; border-radius: 99px; margin-bottom: 10px;
+    }
+    .badge.free { background: #ecfdf5; color: #047857; }
+    .badge.paid { background: #fffbeb; color: #b45309; }
+
+    .steps-ol { margin: 10px 0 16px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+    .steps-ol li { margin-bottom: 5px; }
+    .note-box {
+      background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
+      border-radius: var(--radius); padding: 18px 20px; font-size: 14.5px; margin-top: 18px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <div class="tag">Açık Kaynak · Yerel Çalışır · %100 Kişisel Veri Gizliliği</div>
+      <h1>Staj Radarı</h1>
+      <p>
+        CV'ni yükle, Harvard &amp; Google XYZ standartlarında önerileri onayla, LinkedIn, Youthall, Techcareer, Eleman.net, Yenibiriş ve İstanbul teknopark firmalarını ücretsiz tara; şirket İK e-postasını bulup başvurunu gönder ve takip et.
+      </p>
+      <div class="cta-row">
+        <a id="btnDownloadZip" class="btn btn-white" href="#kurulum">Ücretsiz İndir (ZIP)</a>
+        <a id="btnRepoLink" class="btn btn-ghost" href="#ai-rehberi">API Anahtarı Alma Rehberi</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="ozellikler">
+      <h2>Neden Staj Radarı?</h2>
+      <p class="sub">Üniversite öğrencilerinin 1 haftada düzenli, yüksek dönüşlü staj başvurusu yapması için tek yerel panel.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>1. Otomatik CV Okuma &amp; Harvard/XYZ</h3>
+          <p>Mevcut PDF/Word CV'ni yüklersin; tüm bilgilerin otomatik dolar. Google XYZ formülü ve ATS uyumluluğuna göre iyileştirme önerileri sunar, tek tıkla <strong>PDF + Word (.docx)</strong> üretir.</p>
+        </div>
+        <div class="card">
+          <h3>2. 5 Kanallı Ücretsiz Radar</h3>
+          <p>LinkedIn, Youthall, Techcareer, Eleman.net, Yenibiriş ve İstanbul Teknopark şirketlerini ücretsiz tarar; Türkçe/İngilizce eş anlamlılarla profiline göre 1-5 puanlar.</p>
+        </div>
+        <div class="card">
+          <h3>3. Şirket İK E-Postası, Taslak &amp; Mülakat</h3>
+          <p>Şirketin resmi sitesinden <code>staj@</code>, <code>ik@</code>, <code>info@</code> adreslerini bulup MX doğrulaması yapar. İster doğrudan gönder, ister ekli CV'li <code>.eml</code>/Gmail taslağı ve mülakat soruları üret.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="kurulum">
+      <h2>3 Adımda Bilgisayarında Çalıştır</h2>
+      <p class="sub">Tüm CV, profil ve e-posta verilerin yalnız kendi bilgisayarında kalır; hiçbir dış sunucuya gönderilmez.</p>
+      <div class="grid-3">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Python 3.10+ Kontrolü</h3>
+          <p>Bilgisayarında Python yoksa <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> üzerinden indir ve kurulumda <strong>"Add Python to PATH"</strong> kutusunu işaretle.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Projeyi İndir ve Çıkar</h3>
+          <p>Yukarıdaki <strong>Ücretsiz İndir (ZIP)</strong> düğmesiyle projeyi indirip masaüstünde bir klasöre çıkar.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>BASLAT.bat'a Çift Tıkla</h3>
+          <p>Windows'ta <code>BASLAT.bat</code> dosyasına çift tıkla (Mac/Linux'ta <code>./baslat.sh</code>). İlk açılışta paketler kurulur ve tarayıcı otomatik açılır.</p>
+        </div>
+      </div>
+      <div class="note-box">
+        <strong>Neden yerel çalışıyor?</strong> Staj Radarı canlı ilan ve şirket web sitesi taraması yaptığı, bilgisayarında PDF/Word CV ürettiği ve kişisel verilerini dış sunuculara göndermediği için doğrudan kendi bilgisayarında (<code>http://127.0.0.1:8765</code>) çalışır.
+      </div>
+    </section>
+
+    <section id="ai-rehberi">
+      <h2>Yapay Zeka API Anahtarı Nasıl Alınır? (İsteğe Bağlı)</h2>
+      <p class="sub">Hiçbir anahtar girmeden de dahili ücretsiz Türkçe motorla tüm özellikler çalışır. Ücretsiz Gemini veya Groq eklersen CV önerileri, e-postalar ve mülakat hazırlığı yapay zeka ile güçlenir.</p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge free">Ücretsiz Katman · Önerilen</span>
+          <h3>Google Gemini API</h3>
+          <ol class="steps-ol">
+            <li>Aşağıdaki düğmeyle Google AI Studio sayfasını aç ve Google hesabınla giriş yap.</li>
+            <li><strong>Create API key</strong> düğmesine basıp oluşan <code>AIza...</code> anahtarını kopyala.</li>
+            <li>Uygulamanın 1. sekmesindeki Hızlı AI kutusunda <strong>Google Gemini API</strong> seç, yapıştır ve Kaydet'e bas.</li>
+          </ol>
+          <a class="btn btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini API Sayfasını Aç &rarr;</a>
+        </div>
+
+        <div class="card">
+          <span class="badge free">Ücretsiz Katman · Çok Hızlı</span>
+          <h3>Groq API</h3>
+          <ol class="steps-ol">
+            <li>Groq Console anahtar sayfasını aç ve ücretsiz hesabınla giriş yap.</li>
+            <li><strong>Create API Key</strong> düğmesine basıp oluşan <code>gsk_...</code> anahtarını kopyala.</li>
+            <li>Uygulamada sağlayıcıyı <strong>Groq API</strong> seç, yapıştır ve Kaydet'e bas.</li>
+          </ol>
+          <a class="btn btn-primary" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq API Sayfasını Aç &rarr;</a>
+        </div>
+
+        <div class="card">
+          <span class="badge free">%100 Ücretsiz · İnternetsiz</span>
+          <h3>Ollama (Kendi Bilgisayarında)</h3>
+          <ol class="steps-ol">
+            <li>Ollama uygulamasını bilgisayarına indirip kur.</li>
+            <li>Terminalde bir kez <code>ollama run llama3.2</code> çalıştır.</li>
+            <li>Uygulamada sağlayıcıyı <strong>Yerel Ollama</strong> seç ve Kaydet'e bas (API anahtarı gerekmez).</li>
+          </ol>
+          <a class="btn btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndirme Sayfasını Aç &rarr;</a>
+        </div>
+
+        <div class="card">
+          <span class="badge paid">İsteğe Bağlı · Ücretli</span>
+          <h3>OpenAI API &amp; Gmail Uygulama Şifresi</h3>
+          <ol class="steps-ol">
+            <li>OpenAI kullanmak istersen API Keys sayfasından <code>sk-...</code> anahtarı oluşturup <strong>OpenAI API</strong> seçeneğine gir.</li>
+            <li>Gmail'den doğrudan başvuru göndermek için 2 Adımlı Doğrulama açıp 16 haneli <strong>Uygulama Şifresi</strong> oluştur.</li>
+          </ol>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Keys</a>
+            <a class="btn btn-outline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Gmail Uygulama Şifresi</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Staj Radarı · MIT Lisansı ile açık kaynak · Kişisel veriler yalnızca kullanıcının kendi bilgisayarında kalır.
+  </footer>
+
+  <script>
+    (function () {
+      var host = window.location.hostname || "";
+      var pathParts = (window.location.pathname || "").split("/").filter(Boolean);
+      if (host.endsWith(".github.io") && pathParts.length >= 1) {
+        var owner = host.replace(".github.io", "");
+        var repo = pathParts[0];
+        var zipUrl = "https://github.com/" + owner + "/" + repo + "/archive/refs/heads/main.zip";
+        var repoUrl = "https://github.com/" + owner + "/" + repo;
+        document.getElementById("btnDownloadZip").href = zipUrl;
+        var repoBtn = document.getElementById("btnRepoLink");
+        repoBtn.href = repoUrl;
+        repoBtn.textContent = "GitHub Deposunu Aç";
+      }
+    })();
+  </script>
+</body>
+</html>
