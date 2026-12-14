@@ -55,6 +55,100 @@
     .btn-primary { background: var(--primary); color: #fff; font-size: 13.5px; padding: 9px 14px; }
     .btn-outline { background: #fff; color: var(--ink); border: 1px solid #cbd5e1; font-size: 13.5px; padding: 9px 14px; }
 
+    .dua-box {
+      max-width: 720px;
+      margin: 24px auto 0;
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(253, 224, 71, 0.45);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .dua-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .dua-text {
+      margin: 0;
+      font-size: 15.5px;
+      color: #fef9c3;
+      font-weight: 500;
+    }
+    .btn-amin {
+      background: linear-gradient(135deg, #f59e0b, #fde047);
+      color: #0f172a;
+      border: 0;
+      padding: 9px 22px;
+      border-radius: 99px;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      box-shadow: 0 4px 18px rgba(250, 204, 21, 0.4);
+      transition: transform .15s, box-shadow .15s;
+    }
+    .btn-amin:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 6px 24px rgba(250, 204, 21, 0.6);
+    }
+    .dua-reply {
+      display: none;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fde047;
+      animation: fadeUp .45s ease forwards;
+    }
+    .dua-reply.show { display: block; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .sparkle-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 9999;
+    }
+    .sparkle {
+      position: absolute;
+      bottom: -24px;
+      border-radius: 50%;
+      opacity: 0;
+      will-change: transform, opacity;
+      animation: riseToSky var(--dur, 3.8s) cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+    }
+    .sparkle.star {
+      background: transparent !important;
+      box-shadow: none !important;
+      color: #fde047;
+      text-shadow: 0 0 10px rgba(253, 224, 71, 0.95), 0 0 22px rgba(245, 158, 11, 0.8);
+      line-height: 1;
+    }
+    @keyframes riseToSky {
+      0% {
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale(0.5) rotate(0deg);
+      }
+      15% {
+        opacity: 1;
+      }
+      80% {
+        opacity: 0.9;
+      }
+      100% {
+        opacity: 0;
+        transform: translate3d(var(--drift, 0px), -108vh, 0) scale(1.25) rotate(220deg);
+      }
+    }
+
     section { padding: 48px 0; }
     h2 { font-size: 26px; margin: 0 0 10px; }
     .sub { color: var(--muted); margin: 0 0 24px; font-size: 15.5px; }
@@ -110,8 +204,18 @@
         <a id="btnDownloadZip" class="btn btn-white" href="#kurulum">Ücretsiz İndir (ZIP)</a>
         <a id="btnRepoLink" class="btn btn-ghost" href="#ai-rehberi">API Anahtarı Alma Rehberi</a>
       </div>
+
+      <div class="dua-box">
+        <div class="dua-row">
+          <p class="dua-text">Allah'ım sen beni ve emeği geçen Sefa kulunu bu mübarek günler hatrına affet ve bizden razı ol.</p>
+          <button type="button" id="btnAmin" class="btn-amin">AMİN</button>
+        </div>
+        <div id="duaReply" class="dua-reply">Allah razı olsun mübarek insan :)</div>
+      </div>
     </div>
   </header>
+
+  <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
 
   <main class="container">
     <section id="ozellikler">
@@ -228,6 +332,54 @@
         var repoBtn = document.getElementById("btnRepoLink");
         repoBtn.href = repoUrl;
         repoBtn.textContent = "GitHub Deposunu Aç";
+      }
+
+      var aminBtn = document.getElementById("btnAmin");
+      var replyEl = document.getElementById("duaReply");
+      var layer = document.getElementById("sparkleLayer");
+
+      function launchGoldenSparkles() {
+        var symbols = ["✦", "✧", "★", "·"];
+        var count = 55;
+        for (var i = 0; i < count; i++) {
+          (function (idx) {
+            setTimeout(function () {
+              var el = document.createElement("span");
+              var isStar = Math.random() > 0.35;
+              el.className = isStar ? "sparkle star" : "sparkle";
+              var left = Math.random() * 98 + 1;
+              var drift = (Math.random() - 0.5) * 140;
+              var dur = (2.8 + Math.random() * 2.4).toFixed(2) + "s";
+              el.style.left = left + "vw";
+              el.style.setProperty("--drift", drift.toFixed(0) + "px");
+              el.style.setProperty("--dur", dur);
+
+              if (isStar) {
+                el.textContent = symbols[Math.floor(Math.random() * symbols.length)];
+                el.style.fontSize = (12 + Math.random() * 18).toFixed(0) + "px";
+              } else {
+                var size = (4 + Math.random() * 7).toFixed(0) + "px";
+                el.style.width = size;
+                el.style.height = size;
+                el.style.background = "radial-gradient(circle, #fef9c3 0%, #facc15 55%, #d97706 100%)";
+                el.style.boxShadow = "0 0 12px rgba(250, 204, 21, 0.9)";
+              }
+              layer.appendChild(el);
+              setTimeout(function () {
+                if (el.parentNode) el.parentNode.removeChild(el);
+              }, 5600);
+            }, idx * 35);
+          })(i);
+        }
+      }
+
+      if (aminBtn) {
+        aminBtn.addEventListener("click", function () {
+          replyEl.classList.remove("show");
+          void replyEl.offsetWidth;
+          replyEl.classList.add("show");
+          launchGoldenSparkles();
+        });
       }
     })();
   </script>
