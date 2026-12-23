@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import email
+import email.policy
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from src import config, cv_engine, db, email_finder, job_finder, mailer
 
@@ -408,6 +410,204 @@ Kurslar: SQL Uzmanlığı | Dil: Türkçe (ana dil), İngilizce (B1)
         self.assertTrue(m_res["ok"])
         self.assertTrue(len(m_res["models"]) >= 2)
         self.assertTrue(any("Önerilen" in m["label"] for m in m_res["models"]))
+
+
+class BasvuruTest(unittest.TestCase):
+    setUp = StajRadariCoreTest.setUp
+    tearDown = StajRadariCoreTest.tearDown
+
+    def _ekle(self, ad, puan, yaka, km, **ek):
+        opp, _ = db.upsert_opportunity({"company_name": ad, "title": "Staj"})
+        return db.update_opportunity(opp["id"], {"basvuru": {"puan": puan, "yaka": yaka, "km": km}, **ek})
+
+    def test_siralama_grup_yaka_uzaklik(self) -> None:
+        db.upsert_opportunity({"company_name": "Listede olmayan", "title": "Staj"})
+        self._ekle("Zayif yakin", [30, 10, 5, 5], "anadolu", 0.1)
+        self._ekle("Iyi avrupa", [40, 25, 25, 10], "avrupa", 2)
+        self._ekle("Iyi uzak", [35, 20, 15, 5], "anadolu", 20)
+        self._ekle("Iyi yakin", [35, 20, 15, 5], "anadolu", 1)
+        self._ekle("Iyi belirsiz", [35, 20, 15, 5], "belirsiz", None)
+        self.assertEqual([o["company_name"] for o in db.list_basvuru()], ["Iyi yakin", "Iyi uzak", "Iyi belirsiz", "Iyi avrupa", "Zayif yakin"])
+
+    def test_eski_veritabani_yukseltilir(self) -> None:
+        with db._connect() as conn:
+            conn.execute("ALTER TABLE opportunities DROP COLUMN basvuru")
+            conn.commit()
+        db.init_db()
+        db.init_db()
+        self.assertEqual(self._ekle("A", [1], "anadolu", 1)["basvuru"]["km"], 1)
+
+    def test_gonderim_korumalari_ve_dogru_ek(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        cv = config.CV_DIR / "Ornek_CV_Staj_Veri.pdf"
+        cv.write_bytes(b"%PDF-1.4 deneme")
+        opp = self._ekle("Firma", [40], "anadolu", 1, found_emails=[{"email": "ik@firma.example", "is_guess": True}])
+        with patch.object(mailer, "_smtp_deliver") as gonder:
+            r = mailer.send_opportunity_email(opp, "IK@firma.example", "Konu", "Metin", str(cv))
+            self.assertFalse(r["ok"])
+            gonder.assert_not_called()
+            self.assertTrue(mailer.send_opportunity_email(opp, "info@firma.example", "Konu", "Metin", str(cv))["ok"])
+            ek = next(gonder.call_args.args[4].iter_attachments())
+            self.assertEqual((ek.get_filename(), ek.get_content()), (cv.name, b"%PDF-1.4 deneme"))
+            self.assertFalse(mailer.send_opportunity_email(opp, "info@firma.example", "Konu", "Metin", str(cv))["ok"])
+            self.assertEqual(gonder.call_count, 1)
+
+    def test_basvurulmus_yer_kilitli(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        opp = self._ekle("Firma", [40], "anadolu", 1, status="gonderildi", sent_at="2026-12-22T10:00:00")
+        import app as app_mod
+
+        istemci = app_mod.app.test_client()
+        veri = {"to_email": "baska@firma.example", "subject": "Konu", "body": "Metin"}
+        with patch.object(mailer, "_smtp_deliver") as gonder, patch.object(mailer.imaplib, "IMAP4_SSL") as kutu:
+            for yol in ("send", "mailbox-draft"):
+                self.assertEqual(istemci.post(f"/api/opportunities/{opp['id']}/{yol}", json=veri).status_code, 409)
+            gonder.assert_not_called()
+            kutu.assert_not_called()
+            istemci.post(f"/api/opportunities/{opp['id']}/send", json={**veri, "is_followup": True})
+            gonder.assert_called_once()
+
+    def test_taslaktan_gonderilen_bulunur(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        a = self._ekle("Giden", [40], "anadolu", 1, status="taslak", selected_email="bilgi@giden.example", draft_subject="Staj başvurusu")
+        b = self._ekle("Bekleyen", [40], "anadolu", 2, status="taslak", selected_email="ik@bekleyen.example", draft_subject="Staj başvurusu")
+        msg = mailer._build_message("ogrenci@example.com", "ik@giden.example", "Staj başvurusu", "Son metin")
+        msg["Date"] = "Tue, 22 Dec 2026 11:05:12 +0000"
+        baska = mailer._build_message("ogrenci@example.com", "ik@bekleyen.example", "Başka konu", "x")
+        with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
+            kutu = sunucu.return_value.__enter__.return_value
+            kutu.list.return_value = ("OK", [b'(\\Sent) "/" "[Gmail]/G&APY-nderilmi&AV8-"'])
+            kutu.search.return_value = ("OK", [b"1 2"])
+            kutu.fetch.side_effect = lambda no, ne: ("OK", [(b"1 (X", msg.as_bytes()), b")", (b"2 (X", baska.as_bytes()), b")"] if "HEADER" in ne else [(b"1 (X", msg.as_bytes()), b")"])
+            self.assertEqual(mailer.sync_sent_from_mailbox(), {"ok": True, "found": [a["id"]]})
+            self.assertEqual(mailer.sync_sent_from_mailbox()["found"], [])
+            self.assertTrue(kutu.select.call_args.kwargs["readonly"])
+        yeni = db.get_opportunity(a["id"])
+        self.assertEqual((yeni["status"], yeni["selected_email"], yeni["draft_body"]), ("gonderildi", "ik@giden.example", "Son metin"))
+        self.assertTrue(db.has_sent_to_email("ik@giden.example"))
+        self.assertEqual(db.get_opportunity(b["id"])["status"], "taslak")
+
+    def _istemci(self):
+        import app as app_mod
+
+        return app_mod.app.test_client()
+
+    def test_basvurdum_ve_geri_al(self) -> None:
+        c = self._istemci()
+        opp, _ = db.upsert_opportunity({"company_name": "Genel", "title": "Staj", "selected_email": "ik@genel.example"})
+        yol = f"/api/opportunities/{opp['id']}"
+        self.assertEqual(c.post(yol + "/applied", json={"basvuru_yolu": "kargo"}).status_code, 400)
+        self.assertEqual(c.post(yol + "/applied", json={"basvuru_yolu": "form", "tarih": "2999-01-01"}).status_code, 400)
+        r = c.post(yol + "/applied", json={"basvuru_yolu": "form", "tarih": "2026-12-20"}).get_json()["opportunity"]
+        self.assertEqual((r["sent_at"], r["basvuru_yolu"], r["status"]), ("2026-12-20T00:00:00", "form", "gonderildi"))
+        self.assertEqual(db.list_opportunities(status="basvurulmamis"), [])
+        # kilit: içerik ve alıcı değişmez, ikinci mail ve yeni CV yok; durum ve not değişir
+        for son, veri in (("/send", {"to_email": "x@genel.example"}), ("/prepare-draft", {}), ("/tailor-cv", {}), ("/find-email", {}), ("/applied", {"basvuru_yolu": "ilan"})):
+            self.assertEqual(c.post(yol + son, json=veri).status_code, 409, son)
+        c.patch(yol, json={"status": "mulakat", "notes": "salı", "draft_body": "DEĞİŞTİ", "sent_at": ""})
+        k = c.get("/api/applications").get_json()["items"][0]
+        self.assertEqual((k["status"], k["notes"], k["draft_body"], k["sent_at"], k["geri_alinabilir"]), ("mulakat", "salı", "", "2026-12-20T00:00:00", True))
+        self.assertEqual(c.patch(yol, json={"status": "yeni"}).status_code, 409)
+        self.assertEqual(c.post(yol + "/applied/undo").get_json()["opportunity"]["status"], "yeni")
+        self.assertEqual(len(db.list_opportunities(status="basvurulmamis")), 1)
+        # gerçekten mail gitmiş kayıt geri alınamaz
+        db.mark_applied(opp["id"], "mail", "2026-12-20")
+        db.log_send(opp["id"], "ik@genel.example", "Konu", "ilk", "ok")
+        self.assertEqual(c.post(yol + "/applied/undo").status_code, 409)
+
+    def test_baska_yerden_basvuru_eklenir(self) -> None:
+        c = self._istemci()
+        veri = {"company_name": "Dışarıdan", "title": "Stajyer", "url": "https://ornek.example/ilan", "basvuru_yolu": "ilan", "tarih": "2026-12-21"}
+        self.assertTrue(c.post("/api/applications/manual", json=veri).get_json()["ok"])
+        self.assertEqual(c.post("/api/applications/manual", json=veri).status_code, 409)
+        self.assertEqual(c.post("/api/applications/manual", json={**veri, "url": "javascript:x"}).status_code, 400)
+        self.assertEqual([o["company_name"] for o in db.list_applications()], ["Dışarıdan"])
+
+    def test_takip_taslagi_giden_maili_ezmez(self) -> None:
+        opp = self._ekle("Firma", [1], "anadolu", 1, status="gonderildi", sent_at="2026-12-15T10:00:00", draft_body="İlk mail", draft_subject="İlk konu")
+        r = self._istemci().post(f"/api/opportunities/{opp['id']}/prepare-draft", json={"is_followup": True}).get_json()
+        self.assertTrue(r["ok"])
+        self.assertNotEqual(r["body"], "İlk mail")
+        self.assertEqual(db.get_opportunity(opp["id"])["draft_body"], "İlk mail")
+
+    def test_eski_yol_bilgisi_tasinir(self) -> None:
+        a = self._ekle("Form", [1], "anadolu", 1, status="gonderildi", sent_at="2026-12-22T00:00:00")
+        db.update_opportunity(a["id"], {"basvuru": {**a["basvuru"], "basvuru_yolu": "form"}})
+        b, _ = db.upsert_opportunity({"company_name": "Mail", "title": "Staj"})
+        db.update_opportunity(b["id"], {"status": "yanit_geldi", "sent_at": "2026-12-15T00:00:00"})
+        db.log_send(b["id"], "ik@mail.example", "Konu", "ilk", "ok")
+        with db._connect() as conn:
+            conn.execute("ALTER TABLE opportunities DROP COLUMN basvuru_yolu")
+            conn.commit()
+        db.init_db()
+        self.assertEqual({o["company_name"]: o["basvuru_yolu"] for o in db.list_applications()}, {"Form": "form", "Mail": "mail"})
+
+    def test_ortak_alan_adinda_tam_adres_aranir(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        self._ekle("A", [1], "anadolu", 1, status="taslak", selected_email="afirma@gmail.com", draft_subject="Staj")
+        b = self._ekle("B", [1], "anadolu", 1, status="taslak", selected_email="bfirma@gmail.com", draft_subject="Staj")
+        msg = mailer._build_message("ogrenci@example.com", "bfirma@gmail.com", "Staj", "x")
+        msg["Date"] = "Tue, 22 Dec 2026 11:05:12 +0000"
+        with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
+            kutu = sunucu.return_value.__enter__.return_value
+            kutu.list.return_value = ("OK", [])
+            kutu.search.return_value = ("OK", [b"1"])
+            kutu.fetch.return_value = ("OK", [(b"1 (X", msg.as_bytes()), b")"])
+            self.assertEqual(mailer.sync_sent_from_mailbox()["found"], [b["id"]])
+
+    def test_yanit_bulten_ve_otomatik_onay_ayrimi(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        ortak = {"status": "gonderildi", "sent_at": "2026-12-20T12:00:00"}
+        for ad in ("Yanit", "Bulten", "Eski", "Onay"):
+            self._ekle(ad, [1], "anadolu", 1, selected_email=f"ik@{ad.lower()}.example", **ortak)
+        self._ekle("Aday Sistemi (TR)", [1], "anadolu", 1, **ortak)
+
+        def posta(kimden, konu, gun, **ek):
+            m = mailer.EmailMessage()
+            m["From"], m["Subject"], m["Date"] = kimden, konu, f"{gun} Dec 2026 15:00:00 +0300"
+            for k, v in ek.items():
+                m[k.replace("_", "-")] = v
+            return (b"1 (X", m.as_bytes())
+
+        gelen = [
+            posta("Ayşe <ayse@mail.yanit.example>", "Re: Staj", 21),
+            posta("Bülten <haber@bulten.example>", "Yılbaşı fırsatları", 21, List_Unsubscribe="<https://x.example>"),
+            posta("Eski <ik@eski.example>", "Re: Staj", 19),
+            posta("Sahte <ik@baskayanit.example>", "Re: Staj", 21),
+            posta("Onay <noreply@onay.example>", "Başvurunuzu aldık", 21),
+            posta("Aday Sistemi <noreply@sistem.example>", "Başvurunuz alındı", 21),
+        ]
+        with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
+            kutu = sunucu.return_value.__enter__.return_value
+            kutu.search.return_value = ("OK", [b"1 2"])
+            kutu.fetch.return_value = ("OK", gelen)
+            r = mailer.check_imap_replies()
+            self.assertEqual((r["matched"], r["auto"]), (1, 2))
+            self.assertTrue(kutu.select.call_args.kwargs["readonly"])
+            son = {o["company_name"]: (o["status"], o["reply_snippet"][:13]) for o in db.list_applications()}
+            self.assertEqual(son["Yanit"][0], "yanit_geldi")
+            self.assertEqual((son["Bulten"][1], son["Eski"][1]), ("", ""))
+            self.assertEqual((son["Onay"][1], son["Aday Sistemi (TR)"][1]), ("Otomatik onay", "Otomatik onay"))
+            self.assertNotEqual(son["Onay"][0], "yanit_geldi")
+            # yanlış yanıt elle düzeltilirse aynı mail yeniden işlenmez
+            y = next(o for o in db.list_applications() if o["company_name"] == "Yanit")
+            db.update_opportunity(y["id"], {"status": "gonderildi"})
+            self.assertEqual(mailer.check_imap_replies()["matched"], 0)
+
+    def test_taslak_kutusu(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        cv = config.CV_DIR / "Ornek_CV_Staj_Veri.pdf"
+        cv.write_bytes(b"%PDF-1.4 deneme")
+        with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
+            kutu = sunucu.return_value.__enter__.return_value
+            kutu.list.return_value = ("OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\Drafts \\HasNoChildren) "/" "[Gmail]/Taslaklar"'])
+            kutu.append.return_value = ("OK", [b""])
+            self.assertTrue(mailer.save_mailbox_draft("ik@firma.example", "Konu ğüş", "Metin", str(cv))["ok"])
+            klasor, bayrak, _, ham = kutu.append.call_args.args
+            self.assertEqual((klasor, bayrak), ('"[Gmail]/Taslaklar"', "(\\Draft)"))
+            self.assertEqual(next(email.message_from_bytes(ham, policy=email.policy.default).iter_attachments()).get_filename(), cv.name)
+            self.assertFalse(mailer.save_mailbox_draft("ik@firma.example", "Konu", "Metin", "")["ok"])
+            self.assertEqual(kutu.append.call_count, 1)
 
 
 if __name__ == "__main__":

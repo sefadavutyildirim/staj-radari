@@ -456,6 +456,15 @@ input:focus, select:focus, textarea:focus {
   line-height: 1;
 }
 
+.app-details summary { cursor: pointer; font-size: 13px; color: var(--primary); width: fit-content; }
+.app-details label { margin-top: 10px; }
+.app-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 12px 0; font-size: 13.5px; }
+.app-facts dt { color: var(--muted); }
+.app-facts dd { margin: 0; overflow-wrap: anywhere; }
+.app-mail { white-space: pre-line; overflow-wrap: anywhere; font-size: 13.5px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 9px; padding: 12px; }
+.badge { overflow-wrap: anywhere; }
+.apply-dialog { max-width: 460px; }
+
 @media (max-width: 920px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { height: auto; position: static; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   <div class="app-shell">
@@ -21,8 +21,9 @@
         <button class="nav-btn active" data-tab="cv-upload">1. Özgeçmiş (CV) Yükle</button>
         <button class="nav-btn" data-tab="profile">2. Profil &amp; AI Önerileri</button>
         <button class="nav-btn" data-tab="radar">3. İlan &amp; Şirket Radarı</button>
-        <button class="nav-btn" data-tab="dashboard">4. Özet &amp; 7 Günlük Sprint</button>
-        <button class="nav-btn" data-tab="settings">5. Gönderim &amp; Paylaşım</button>
+        <button class="nav-btn" data-tab="applications">4. Başvurularım</button>
+        <button class="nav-btn" data-tab="dashboard">5. Özet &amp; 7 Günlük Sprint</button>
+        <button class="nav-btn" data-tab="settings">6. Gönderim &amp; Paylaşım</button>
       </nav>
 
       <div class="sidebar-footer">
@@ -357,13 +358,10 @@
         <div class="toolbar-stack card mt-16">
           <div class="toolbar-row">
             <div class="filter-tabs" id="statusFilterTabs">
-              <button class="chip-btn active" data-status="tumu">Tümü</button>
+              <button class="chip-btn active" data-status="basvurulmamis">Başvurulmayanlar</button>
               <button class="chip-btn" data-status="yeni">Yeni</button>
               <button class="chip-btn" data-status="taslak">Taslak Hazır</button>
-              <button class="chip-btn" data-status="gonderildi">Gönderildi</button>
-              <button class="chip-btn warn" data-status="takip_gerekli">Takip Gerekli (3+ gün)</button>
-              <button class="chip-btn success" data-status="yanit_geldi">Yanıt Geldi</button>
-              <button class="chip-btn success" data-status="mulakat">Mülakat</button>
+              <button class="chip-btn" data-status="tumu">Tümü</button>
             </div>
             <input type="search" id="radarSearch" class="search-input" placeholder="Şirket, pozisyon veya e-posta ara...">
           </div>
@@ -386,11 +384,50 @@
         <div id="opportunitiesList" class="opp-list"></div>
       </section>
 
-      <!-- 4. ÖZET & 7 GÜNLÜK SPRINT -->
+      <!-- 4. BAŞVURULARIM -->
+      <section class="tab-panel" id="tab-applications">
+        <header class="page-head">
+          <div>
+            <h1>4. Başvurularım</h1>
+            <p class="muted">Başvurduğun yerler. Giden mail, alıcı ve tarih kilitlidir; yalnız durumu ve notunu değiştirirsin.</p>
+          </div>
+          <div class="head-actions">
+            <a class="btn btn-outline hidden" id="appListLink" href="/basvuru">Hazır listeyi aç</a>
+            <button class="btn btn-outline" id="btnAppSync">Gmail'den güncelle</button>
+            <button class="btn btn-primary" id="btnAppManual">Başka yerden başvurdum</button>
+          </div>
+        </header>
+        <p class="small muted" id="appSyncText" role="status"></p>
+        <div class="stats-grid" id="appStats"></div>
+        <div class="toolbar card mt-16">
+          <div class="row-gap wrap">
+            <select id="appStatus" class="status-select" aria-label="Duruma göre süz">
+              <option value="">Bütün durumlar</option>
+              <option value="bekleyen">Yanıt bekleyen</option>
+              <option value="takip_gerekli">3 günü geçen</option>
+              <option value="yanit_geldi">Yanıt gelen</option>
+              <option value="mulakat">Mülakat</option>
+              <option value="teklif">Teklif</option>
+              <option value="red">Olumsuz</option>
+            </select>
+            <select id="appYol" class="status-select" aria-label="Başvuru yoluna göre süz">
+              <option value="">Bütün yollar</option>
+              <option value="mail">Mail</option>
+              <option value="form">Form</option>
+              <option value="ilan">İlan sitesi</option>
+              <option value="diger">Diğer</option>
+            </select>
+          </div>
+          <input type="search" id="appSearch" class="search-input" placeholder="Şirket ya da pozisyon ara..." aria-label="Başvurularda ara">
+        </div>
+        <div id="applicationsList" class="opp-list"></div>
+      </section>
+
+      <!-- 5. ÖZET & 7 GÜNLÜK SPRINT -->
       <section class="tab-panel" id="tab-dashboard">
         <header class="page-head">
           <div>
-            <h1>4. Staj Sprinti Kontrol Paneli</h1>
+            <h1>5. Staj Sprinti Kontrol Paneli</h1>
             <p class="muted">Başvuru temponu, takip zamanı gelen şirketleri ve gelen yanıtları tek ekrandan izle.</p>
           </div>
           <div class="head-actions">
@@ -448,11 +485,11 @@
         </div>
       </section>
 
-      <!-- 5. GÖNDERİM, TAKİP AYARLARI & PAYLAŞIM -->
+      <!-- 6. GÖNDERİM, TAKİP AYARLARI & PAYLAŞIM -->
       <section class="tab-panel" id="tab-settings">
         <header class="page-head">
           <div>
-            <h1>5. Gönderim Seçenekleri, Yapay Zeka ve Paylaşım</h1>
+            <h1>6. Gönderim Seçenekleri, Yapay Zeka ve Paylaşım</h1>
             <p class="muted">İstersen hiçbir şifre vermeden taslaklarla ilerle; istersen kendi e-postanı bağlayıp tek tıkla gönder ve yanıtları takip et.</p>
           </div>
         </header>
@@ -598,6 +635,32 @@
     </div>
   </div>
 
+  <!-- BAŞVURDUM MODALI -->
+  <div id="applyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="applyTitle">
+    <div class="modal-backdrop" onclick="closeApplyModal()"></div>
+    <form class="modal-dialog apply-dialog form-stack" id="applyForm">
+      <div class="modal-head">
+        <h2 id="applyTitle">Başvurdum</h2>
+        <button type="button" class="icon-btn" onclick="closeApplyModal()" aria-label="Kapat">✕</button>
+      </div>
+      <div class="form-stack" id="applyNewFields">
+        <label>Şirket<input type="text" id="applyCompany"></label>
+        <label>Pozisyon<input type="text" id="applyRole" placeholder="Örn: Veri analisti stajyeri"></label>
+        <label>Bağlantı (varsa)<input type="url" id="applyUrl" placeholder="https://..."></label>
+      </div>
+      <label>Nasıl başvurdun?
+        <select id="applyYol">
+          <option value="form">Şirketin formundan</option>
+          <option value="ilan">İlan sitesinden</option>
+          <option value="mail">Mail ile</option>
+          <option value="diger">Diğer</option>
+        </select>
+      </label>
+      <label>Tarih<input type="date" id="applyDate" required></label>
+      <button class="btn btn-primary" type="submit">Kaydet</button>
+    </form>
+  </div>
+
   <!-- MÜLAKAT HAZIRLIĞI MODALI -->
   <div id="interviewModal" class="modal hidden">
     <div class="modal-backdrop" onclick="closeInterviewModal()"></div>
@@ -613,6 +676,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

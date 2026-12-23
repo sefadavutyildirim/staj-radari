@@ -7,7 +7,11 @@ const state = {
   selectedCities: [],
   opportunities: [],
   sourceCounts: {},
-  activeStatusFilter: "tumu",
+  applications: [],
+  appSynced: false,
+  openApps: new Set(),
+  applyOpp: null,
+  activeStatusFilter: "basvurulmamis",
   activeSourceFilter: "tumu",
   modalOpp: null,
   modalIsFollowup: false,
@@ -55,6 +59,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
   if (tabName === "radar") loadOpportunities();
+  if (tabName === "applications") openApplications();
 }
 
 document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -618,7 +623,8 @@ function renderOpportunities() {
           (foundEmails.length > 1 ? ` <span class="muted">(+${foundEmails.length - 1} alternatif)</span>` : "")
         : `<span class="muted">Henüz e-posta bulunmadı</span>`;
 
-      const statusOptions = Object.entries(STATUS_LABELS)
+      const applied = isApplied(o);
+      const statusOptions = [["yeni", "Yeni"], ["taslak", "Taslak Hazır"], ["red", "İlgilenmiyorum"]]
         .map(([k, lbl]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${lbl}</option>`)
         .join("");
 
@@ -656,15 +662,17 @@ function renderOpportunities() {
           ${o.reply_snippet ? `<div class="badge mx-ok">Yanıt: ${esc(o.reply_snippet)}</div>` : ""}
         </div>
 
+        ${applied ? `<div class="opp-actions"><span class="badge mx-ok">${STATUS_LABELS[o.status] || o.status}</span>
+          <button class="btn btn-sm btn-outline" onclick="switchTab('applications')">Başvurularım'da gör</button></div>` : `
         <div class="opp-actions">
           <button class="btn btn-sm btn-outline" onclick="findEmailForOpp(${o.id}, this)">E-Posta Bul</button>
           <button class="btn btn-sm btn-outline" onclick="tailorCvForOpp(${o.id}, this)">Pozisyona Özel CV Üret</button>
           <button class="btn btn-sm btn-primary" onclick="openMailModal(${o.id}, false)">Başvuru Hazırla / Gönder</button>
           <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat Hazırlığı</button>
-          ${["gonderildi", "takip_gerekli"].includes(o.status) ? `<button class="btn btn-sm btn-secondary" onclick="openMailModal(${o.id}, true)">Takip E-Postası</button>` : ""}
+          <button class="btn btn-sm btn-success-outline" onclick="openApplyModal(${o.id})">Başvurdum</button>
           <select class="status-select" onchange="changeOppStatus(${o.id}, this.value)">${statusOptions}</select>
           <button class="btn btn-sm btn-danger-outline" onclick="removeOpp(${o.id})">Sil</button>
-        </div>
+        </div>`}
       </article>`;
     })
     .join("");
@@ -806,7 +814,7 @@ window.removeOpp = async function (id) {
 // ----------------- BAŞVURU & GÖNDERİM MODALI -----------------
 
 window.openMailModal = async function (oppId, isFollowup = false, forcedLang = "auto") {
-  const opp = state.opportunities.find((x) => x.id === oppId);
+  const opp = [...state.opportunities, ...state.applications].find((x) => x.id === oppId);
   if (!opp) return;
   state.modalOpp = opp;
   state.modalIsFollowup = isFollowup;
@@ -815,6 +823,8 @@ window.openMailModal = async function (oppId, isFollowup = false, forcedLang = "
     method: "POST",
     body: { is_followup: isFollowup, cv_choice: "auto", lang: forcedLang },
   });
+
+  if (!res.ok) return showToast(res.message, "error");
 
   state.modalEmlFilename = res.eml_filename || "";
   state.modalLinkedinNote = res.linkedin_note || "";
@@ -848,7 +858,7 @@ window.openMailModal = async function (oppId, isFollowup = false, forcedLang = "
   smtpBtn.disabled = !smtpReady;
   document.getElementById("modalSendHint").textContent = smtpReady
     ? "Doğrudan Gönder hazır! İstersen doğrudan gönder, istersen ekli CV'li .eml indir veya Gmail/Outlook Web'de aç."
-    : "Doğrudan göndermek için 5. Gönderim & Paylaşım sekmesinden e-posta ayarını ekleyebilir veya şifre vermeden .eml / Gmail Web taslağını kullanabilirsin.";
+    : "Doğrudan göndermek için 6. Gönderim & Paylaşım sekmesinden e-posta ayarını ekleyebilir veya şifre vermeden .eml / Gmail Web taslağını kullanabilirsin.";
 
   document.getElementById("mailModal").classList.remove("hidden");
   await loadOpportunities();
@@ -961,6 +971,7 @@ document.getElementById("btnModalMarkSent").addEventListener("click", async () =
   closeMailModal();
   showToast("Başvuru gönderildi olarak işaretlendi ve takibe alındı.", "success");
   await loadOpportunities();
+  await loadApplications();
 });
 
 document.getElementById("btnModalSendSmtp").addEventListener("click", async (ev) => {
@@ -983,6 +994,7 @@ document.getElementById("btnModalSendSmtp").addEventListener("click", async (ev)
       showToast(res.message, "success");
       closeMailModal();
       await loadOpportunities();
+      await loadApplications();
     } else {
       showToast(res.message, "error");
     }
@@ -992,7 +1004,207 @@ document.getElementById("btnModalSendSmtp").addEventListener("click", async (ev)
   }
 });
 
-// ----------------- 5. AYARLAR, IMAP TAKİP VE SIFIRLAMA -----------------
+// ----------------- 4. BAŞVURULARIM -----------------
+
+const YOL_LABELS = { mail: "Mail", form: "Form", ilan: "İlan sitesi", diger: "Diğer" };
+const WAITING = ["gonderildi", "takip_gerekli", "takip_gonderildi"];
+
+function isApplied(o) {
+  return !["yeni", "taslak", "red"].includes(o.status) || (o.status === "red" && !!o.sent_at);
+}
+
+function localToday() {
+  const t = new Date();
+  return new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function appliedDate(o) {
+  if (!o.sent_at) return "Tarih kayıtlı değil";
+  const [day, time] = o.sent_at.split("T");
+  const days = Math.round((new Date(`${localToday()}T00:00`) - new Date(`${day}T00:00`)) / 86400000);
+  const when = days <= 0 ? "bugün" : days === 1 ? "dün" : `${days} gün önce`;
+  const date = new Date(`${day}T00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+  return `${date}${time && time !== "00:00:00" ? ` ${time.slice(0, 5)}` : ""}, ${when}`;
+}
+
+async function loadApplications() {
+  const res = await api("/api/applications");
+  state.applications = res.items || [];
+  document.getElementById("btnAppSync").classList.toggle("hidden", !res.can_sync);
+  document.getElementById("appListLink").classList.toggle("hidden", !res.has_list);
+  if (!res.can_sync) {
+    document.getElementById("appSyncText").textContent =
+      "Mail ayarın yok, bu yüzden Gmail'den gönderdiklerin kendiliğinden eklenmez. Elle işaretleyebilir ya da 6. sekmeden mail ayarını girebilirsin.";
+  }
+  keepNotes(renderApplications);
+  return res;
+}
+
+async function openApplications() {
+  const res = await loadApplications();
+  if (res.can_sync && !state.appSynced) await syncApplications();
+}
+
+async function syncApplications() {
+  const btn = document.getElementById("btnAppSync");
+  const text = document.getElementById("appSyncText");
+  btn.disabled = true;
+  text.textContent = "Gmail'e bakılıyor...";
+  try {
+    const res = await api("/api/applications/sync", { method: "POST", body: {} });
+    state.appSynced = res.ok;
+    text.textContent = res.message;
+    if (res.changed) await loadApplications();
+  } catch (err) {
+    text.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderApplications() {
+  const all = state.applications;
+  const count = (list) => all.filter((o) => list.includes(o.status)).length;
+  document.getElementById("appStats").innerHTML = [
+    ["Toplam başvuru", all.length, ""],
+    ["Yanıt bekleyen", count(WAITING), ""],
+    ["3 günü geçen", count(["takip_gerekli"]), "warn"],
+    ["Yanıt gelen", count(["yanit_geldi", "mulakat", "teklif", "red"]), "success"],
+    ["Mülakat", count(["mulakat"]), "success"],
+  ]
+    .map(([label, n, cls]) => `<div class="stat-card ${cls}"><span class="stat-label">${label}</span><strong>${n}</strong></div>`)
+    .join("");
+
+  const st = document.getElementById("appStatus").value;
+  const yol = document.getElementById("appYol").value;
+  const q = document.getElementById("appSearch").value.trim().toLocaleLowerCase("tr");
+  const items = all.filter(
+    (o) =>
+      (!st || (st === "bekleyen" ? WAITING.includes(o.status) : o.status === st)) &&
+      (!yol || o.basvuru_yolu === yol) &&
+      (!q || `${o.company_name} ${o.title}`.toLocaleLowerCase("tr").includes(q))
+  );
+  const list = document.getElementById("applicationsList");
+  if (!items.length) {
+    list.innerHTML = `<div class="card empty-note">${
+      all.length ? "Bu süzgece uyan başvuru yok." : "Henüz başvuru yok. Radardan gönderdiklerin ve Başvurdum dediklerin burada toplanır."
+    }</div>`;
+    return;
+  }
+  list.innerHTML = items.map(applicationCard).join("");
+}
+
+function applicationCard(o) {
+  const statuses = Object.entries(STATUS_LABELS).filter(([k]) => !["yeni", "taslak"].includes(k));
+  const options = statuses.map(([k, lbl]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${lbl}</option>`).join("");
+  const cls = o.status === "takip_gerekli" ? "followup-due" : ["yanit_geldi", "mulakat", "teklif"].includes(o.status) ? "replied" : "";
+  const byMail = o.basvuru_yolu === "mail" && o.draft_body;
+  return `
+  <article class="opp-card ${cls}" id="app-${o.id}">
+    <div class="opp-top">
+      <div>
+        <div class="opp-title">${esc(o.company_name)}</div>
+        <div class="muted small">${esc(o.title)}</div>
+        <div class="small">${esc(appliedDate(o))} · ${YOL_LABELS[o.basvuru_yolu] || "Yolu belirtilmemiş"}</div>
+      </div>
+      <select class="status-select" aria-label="${esc(o.company_name)} durumu" onchange="changeAppStatus(${o.id}, this.value)">${options}</select>
+    </div>
+    ${o.reply_snippet ? `<div class="small"><span class="badge ${o.reply_snippet.startsWith("Otomatik onay") ? "source" : "mx-ok"}">${esc(o.reply_snippet)}</span></div>` : ""}
+    <details class="app-details" ${state.openApps.has(o.id) ? "open" : ""} ontoggle="state.openApps[this.open ? 'add' : 'delete'](${o.id})">
+      <summary>Ayrıntı ve not</summary>
+      ${byMail
+        ? `<dl class="app-facts">
+            <dt>Alıcı</dt><dd>${esc(o.selected_email)}</dd>
+            <dt>Konu</dt><dd>${esc(o.draft_subject)}</dd>
+            ${o.custom_cv_path ? `<dt>CV</dt><dd><a href="/files/cv/${encodeURIComponent(o.custom_cv_path)}" target="_blank" rel="noopener">${esc(o.custom_cv_path)}</a></dd>` : ""}
+            ${o.followup_sent_at ? `<dt>Hatırlatma</dt><dd>${esc(o.followup_sent_at.replace("T", " ").slice(0, 16))}</dd>` : ""}
+          </dl><div class="app-mail">${esc(o.draft_body)}</div>`
+        : `<p class="small muted">Bu başvuruda buradan mail gitmedi.</p>`}
+      ${/^https?:/i.test(o.url || "") ? `<p class="small"><a href="${safeUrl(o.url)}" target="_blank" rel="noopener">İlanı ya da şirket sayfasını aç</a></p>` : ""}
+      <label>Not<textarea rows="2" id="note-${o.id}" placeholder="Örn: Ayşe Hanım aradı, salı görüşme">${esc(o.notes)}</textarea></label>
+      <div class="opp-actions mt-8">
+        <button class="btn btn-sm btn-outline" onclick="saveAppNote(${o.id})">Notu kaydet</button>
+        <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat Hazırlığı</button>
+        ${byMail && ["gonderildi", "takip_gerekli"].includes(o.status) ? `<button class="btn btn-sm btn-outline" onclick="openMailModal(${o.id}, true)">Hatırlatma maili hazırla</button>` : ""}
+        ${o.geri_alinabilir ? `<button class="btn btn-sm btn-danger-outline" onclick="undoApplied(${o.id})">Geri al</button>` : ""}
+      </div>
+    </details>
+  </article>`;
+}
+
+window.changeAppStatus = async function (id, status) {
+  const res = await api(`/api/opportunities/${id}`, { method: "PATCH", body: { status } });
+  showToast(res.ok ? `Durum güncellendi: ${STATUS_LABELS[status]}` : res.message, res.ok ? "success" : "error");
+  const o = state.applications.find((x) => x.id === id);
+  if (res.ok && o) o.status = status;
+  keepNotes(renderApplications);
+};
+
+// Kaydedilmemiş not, liste yeniden çizilince kaybolmasın
+function keepNotes(fn) {
+  const typed = [...document.querySelectorAll('[id^="note-"]')].map((t) => [t.id, t.value]);
+  fn();
+  typed.forEach(([id, v]) => {
+    const t = document.getElementById(id);
+    if (t) t.value = v;
+  });
+}
+
+window.saveAppNote = async function (id) {
+  const notes = document.getElementById(`note-${id}`).value.trim();
+  const res = await api(`/api/opportunities/${id}`, { method: "PATCH", body: { notes } });
+  const o = state.applications.find((x) => x.id === id);
+  if (res.ok && o) o.notes = notes;
+  showToast(res.ok ? "Not kaydedildi." : res.message, res.ok ? "success" : "error");
+};
+
+window.undoApplied = async function (id) {
+  const res = await api(`/api/opportunities/${id}/applied/undo`, { method: "POST", body: {} });
+  showToast(res.message, res.ok ? "success" : "error");
+  await loadApplications();
+  await loadOpportunities();
+};
+
+window.openApplyModal = function (id = null) {
+  const opp = id ? state.opportunities.find((x) => x.id === id) : null;
+  state.applyOpp = opp;
+  document.getElementById("applyForm").reset();
+  document.getElementById("applyTitle").textContent = opp ? `${opp.company_name}: başvurdum` : "Başka yerden başvurdum";
+  document.getElementById("applyNewFields").classList.toggle("hidden", !!opp);
+  document.getElementById("applyCompany").required = !opp;
+  const date = document.getElementById("applyDate");
+  date.max = date.value = localToday();
+  document.getElementById("applyModal").classList.remove("hidden");
+  document.getElementById(opp ? "applyYol" : "applyCompany").focus();
+};
+
+window.closeApplyModal = function () {
+  document.getElementById("applyModal").classList.add("hidden");
+};
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") closeApplyModal();
+});
+
+document.getElementById("applyForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const val = (id) => document.getElementById(id).value.trim();
+  const body = { basvuru_yolu: val("applyYol"), tarih: val("applyDate") };
+  const opp = state.applyOpp;
+  if (!opp) Object.assign(body, { company_name: val("applyCompany"), title: val("applyRole"), url: val("applyUrl") });
+  const res = await api(opp ? `/api/opportunities/${opp.id}/applied` : "/api/applications/manual", { method: "POST", body });
+  showToast(res.message, res.ok ? "success" : "error");
+  if (!res.ok) return;
+  closeApplyModal();
+  await loadApplications();
+  await loadOpportunities();
+});
+
+document.getElementById("btnAppManual").addEventListener("click", () => openApplyModal());
+document.getElementById("btnAppSync").addEventListener("click", syncApplications);
+["appStatus", "appYol", "appSearch"].forEach((id) => document.getElementById(id).addEventListener("input", () => keepNotes(renderApplications)));
+
+// ----------------- 6. AYARLAR, IMAP TAKİP VE SIFIRLAMA -----------------
 
 function fillSettingsForm() {
   const form = document.getElementById("settingsForm");
@@ -1078,4 +1290,6 @@ document.getElementById("btnResetAll").addEventListener("click", async () => {
   switchTab("cv-upload");
 });
 
-bootstrap();
+bootstrap().then(() => {
+  if (location.hash === "#basvurularim") switchTab("applications");
+});

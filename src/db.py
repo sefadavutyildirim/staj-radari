@@ -10,6 +10,17 @@ from typing import Any, Iterator
 from . import config
 
 
+BASVURU_YOLLARI = ("mail", "form", "ilan", "diger")
+# Tek ölçüt: hazırlık aşamasını geçmiş kayıt başvurulmuştur ("red" yalnız başvuru tarihi varsa)
+BASVURULMUS = "(status NOT IN ('yeni', 'taslak', 'red') OR (status = 'red' AND sent_at != ''))"
+MAIL_GITMIS = "SELECT opportunity_id FROM send_log WHERE status = 'ok' AND kind = 'ilk' AND opportunity_id IS NOT NULL"
+
+
+def basvuruldu_mu(opp: dict[str, Any]) -> bool:
+    durum = opp.get("status") or "yeni"
+    return durum not in ("yeni", "taslak", "red") or (durum == "red" and bool(opp.get("sent_at")))
+
+
 @contextmanager
 def _connect() -> Iterator[sqlite3.Connection]:
     config.ensure_dirs()
@@ -68,6 +79,19 @@ def init_db() -> None:
             )
             """
         )
+        # Eski veritabanlarına başvuru listesi alanını ekle
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(opportunities)")}
+        if "basvuru" not in cols:
+            conn.execute("ALTER TABLE opportunities ADD COLUMN basvuru TEXT DEFAULT ''")
+        if "basvuru_yolu" not in cols:
+            conn.execute("ALTER TABLE opportunities ADD COLUMN basvuru_yolu TEXT DEFAULT ''")
+            # Eski kayıtlar: önce özel listedeki yol bilgisi, sonra gönderim günlüğü
+            for r in conn.execute("SELECT id, basvuru FROM opportunities WHERE basvuru LIKE '%basvuru_yolu%'").fetchall():
+                yol = json.loads(r["basvuru"]).get("basvuru_yolu", "")
+                conn.execute("UPDATE opportunities SET basvuru_yolu = ? WHERE id = ?", (yol, r["id"]))
+            conn.execute(
+                f"UPDATE opportunities SET basvuru_yolu = 'mail' WHERE basvuru_yolu = '' AND {BASVURULMUS} AND id IN ({MAIL_GITMIS})"
+            )
         conn.commit()
 
 
@@ -78,6 +102,10 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
             d[field] = json.loads(d.get(field) or "[]")
         except Exception:
             d[field] = []
+    try:
+        d["basvuru"] = json.loads(d.get("basvuru") or "{}")
+    except Exception:
+        d["basvuru"] = {}
     return d
 
 
@@ -192,12 +220,14 @@ def update_opportunity(opp_id: int, fields: dict[str, Any]) -> dict[str, Any] | 
         "sent_at",
         "followup_sent_at",
         "reply_snippet",
+        "basvuru",
+        "basvuru_yolu",
     }
     updates: dict[str, Any] = {}
     for k, v in fields.items():
         if k not in allowed:
             continue
-        if k in ("score_reasons", "found_emails") and not isinstance(v, str):
+        if k in ("score_reasons", "found_emails", "basvuru") and not isinstance(v, str):
             updates[k] = json.dumps(v, ensure_ascii=False)
         else:
             updates[k] = v
@@ -235,7 +265,9 @@ def list_opportunities(
 
     query = "SELECT * FROM opportunities WHERE 1=1"
     params: list[Any] = []
-    if status and status != "tumu":
+    if status == "basvurulmamis":
+        query += f" AND NOT {BASVURULMUS} AND status != 'red'"
+    elif status and status != "tumu":
         query += " AND status = ?"
         params.append(status)
     if source and source != "tumu":
@@ -255,9 +287,54 @@ def list_opportunities(
         return [_row_to_dict(r) for r in rows]
 
 
-def get_source_counts() -> dict[str, int]:
+def list_applications(followup_days: int = 3) -> list[dict[str, Any]]:
+    """Başvurulmuş bütün kayıtlar, en yeni üstte. Gerçekten mail gitmiş kayıt geri alınamaz."""
+    refresh_followup_statuses(followup_days=followup_days)
     with _connect() as conn:
-        rows = conn.execute("SELECT source, COUNT(*) AS cnt FROM opportunities GROUP BY source").fetchall()
+        rows = conn.execute(f"SELECT * FROM opportunities WHERE {BASVURULMUS} ORDER BY sent_at DESC, id DESC").fetchall()
+        gitmis = {r[0] for r in conn.execute(MAIL_GITMIS)}
+    return [{**_row_to_dict(r), "geri_alinabilir": r["id"] not in gitmis} for r in rows]
+
+
+def mark_applied(opp_id: int, yol: str, tarih: str) -> dict[str, Any] | None:
+    return update_opportunity(opp_id, {"status": "gonderildi", "sent_at": f"{tarih}T00:00:00", "basvuru_yolu": yol})
+
+
+def undo_applied(opp_id: int) -> dict[str, Any] | None:
+    """Elle konmuş işareti kaldırır; mail gitmiş kayıtta None döner."""
+    opp = next((o for o in list_applications() if o["id"] == opp_id), None)
+    if not opp or not opp["geri_alinabilir"]:
+        return None
+    return update_opportunity(
+        opp_id,
+        {"status": "taslak" if opp["draft_body"] else "yeni", "sent_at": "", "followup_sent_at": "", "reply_snippet": "", "basvuru_yolu": ""},
+    )
+
+
+def list_basvuru(followup_days: int = 3) -> list[dict[str, Any]]:
+    """Başvuru sayfasındaki kayıtlar: uygunluk grubu, sonra Anadolu yakası, sonra uzaklık."""
+    refresh_followup_statuses(followup_days=followup_days)
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM opportunities WHERE basvuru IS NOT NULL AND basvuru != ''").fetchall()
+    return sorted((_row_to_dict(r) for r in rows), key=basvuru_sirasi)
+
+
+def basvuru_grubu(puan: float) -> int:
+    return 0 if puan >= 75 else 1 if puan >= 60 else 2
+
+
+def basvuru_sirasi(opp: dict[str, Any]) -> tuple:
+    b = opp.get("basvuru") or {}
+    puan = sum(b.get("puan") or [0])
+    km = b.get("km")
+    yaka = {"anadolu": 0, "belirsiz": 1}.get(b.get("yaka", ""), 2)
+    return basvuru_grubu(puan), yaka, 999 if km is None else km, -puan
+
+
+def get_source_counts(basvurulmamis: bool = False) -> dict[str, int]:
+    kosul = f"WHERE NOT {BASVURULMUS} AND status != 'red'" if basvurulmamis else ""
+    with _connect() as conn:
+        rows = conn.execute(f"SELECT source, COUNT(*) AS cnt FROM opportunities {kosul} GROUP BY source").fetchall()
     counts: dict[str, int] = {}
     for r in rows:
         src = (r["source"] or "manuel").lower()
@@ -292,8 +369,9 @@ def log_send(
     kind: str,
     status: str,
     error_msg: str = "",
+    sent_at: str = "",
 ) -> None:
-    now = datetime.now().isoformat(timespec="seconds")
+    now = sent_at or datetime.now().isoformat(timespec="seconds")
     with _connect() as conn:
         conn.execute(
             """

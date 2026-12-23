@@ -31,12 +31,18 @@ from src.cv_engine import (
     generate_cv_files,
 )
 from src.db import (
+    BASVURU_YOLLARI,
+    basvuruldu_mu,
     delete_opportunity,
     get_dashboard_stats,
     get_opportunity,
     get_source_counts,
     init_db,
+    list_applications,
+    list_basvuru,
     list_opportunities,
+    mark_applied,
+    undo_applied,
     update_opportunity,
     upsert_opportunity,
 )
@@ -59,6 +65,8 @@ from src.mailer import (
     create_eml_draft,
     draft_application_email,
     generate_interview_prep,
+    save_mailbox_draft,
+    sync_sent_from_mailbox,
     send_opportunity_email,
     send_test_email,
 )
@@ -91,6 +99,57 @@ def _safe_file_inside(base: Path, filename: str) -> Path | None:
 @app.get("/")
 def index() -> str:
     return render_template("index.html")
+
+
+@app.get("/basvuru")
+def basvuru_sayfasi() -> str:
+    return render_template("basvuru.html")
+
+
+@app.get("/api/basvuru")
+def api_basvuru():
+    settings = load_settings(mask_secrets=True)
+    cvs = sorted(p.name for p in config.CV_DIR.glob("*_CV_Staj_*.pdf"))
+    return jsonify(
+        {
+            "items": list_basvuru(followup_days=settings.get("followup_days", 3)),
+            "cvs": cvs,
+            "can_send": bool(settings.get("has_smtp_password")),
+        }
+    )
+
+
+@app.post("/api/basvuru/esitle")
+def api_basvuru_esitle():
+    sonuc = sync_sent_from_mailbox()
+    return jsonify({**sonuc, "items": [get_opportunity(i) for i in sonuc["found"]]})
+
+
+def _basvuru_kilidi(opp: dict[str, Any]):
+    """Başvurulmuş yer salt okunurdur; yanlışlıkla ikinci mail gitmesin."""
+    if basvuruldu_mu(opp):
+        return jsonify({"ok": False, "message": f"{opp['company_name']} için zaten başvurmuşsun, kayıt kilitli.", "opportunity": opp}), 409
+    return None
+
+
+@app.post("/api/opportunities/<int:opp_id>/mailbox-draft")
+def api_mailbox_draft(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    if kilit := _basvuru_kilidi(opp):
+        return kilit
+    payload = request.get_json(silent=True) or {}
+    subject = (payload.get("subject") or opp.get("draft_subject") or "").strip()
+    body = (payload.get("body") or opp.get("draft_body") or "").strip()
+    to_email = (payload.get("to_email") or "").strip()
+    result = save_mailbox_draft(to_email, subject, body, _resolve_cv_attachment(load_profile(), opp, "auto"))
+    if result["ok"]:
+        fields = {"draft_subject": subject, "draft_body": body}
+        if opp["status"] == "yeni":
+            fields["status"] = "taslak"
+        update_opportunity(opp_id, fields)
+    return jsonify({**result, "opportunity": get_opportunity(opp_id)})
 
 
 @app.get("/api/bootstrap")
@@ -349,6 +408,8 @@ def api_tailor_cv(opp_id: int):
     opp = get_opportunity(opp_id)
     if not opp:
         return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    if kilit := _basvuru_kilidi(opp):
+        return kilit
     profile = load_profile()
     files = generate_cv_files(profile, opportunity=opp)
     updated = update_opportunity(opp_id, {"custom_cv_path": files["pdf_filename"]})
@@ -395,7 +456,7 @@ def api_list_opportunities():
         followup_days=settings.get("followup_days", 3),
     )
     stats = get_dashboard_stats(followup_days=settings.get("followup_days", 3))
-    source_counts = get_source_counts()
+    source_counts = get_source_counts(basvurulmamis=status == "basvurulmamis")
     return jsonify({"items": items, "stats": stats, "source_counts": source_counts})
 
 
@@ -553,10 +614,17 @@ def api_add_manual_opportunity():
 @app.patch("/api/opportunities/<int:opp_id>")
 def api_update_opportunity(opp_id: int):
     payload = request.get_json(silent=True) or {}
-    if payload.get("status") == "gonderildi" and not payload.get("sent_at"):
-        opp = get_opportunity(opp_id)
-        if opp and not opp.get("sent_at"):
-            payload["sent_at"] = datetime.now().isoformat(timespec="seconds")
+    opp = get_opportunity(opp_id)
+    if opp and basvuruldu_mu(opp):
+        # Giden mail, alıcı ve tarih değişmez; yalnız durum ve not
+        payload = {k: v for k, v in payload.items() if k in ("status", "notes")}
+        if payload.get("status") in ("yeni", "taslak"):
+            return jsonify({"ok": False, "message": "Başvuruyu geri almak için Başvurularım sekmesindeki Geri al düğmesini kullan."}), 409
+        if payload.get("status") == "takip_gonderildi":
+            payload["followup_sent_at"] = datetime.now().isoformat(timespec="seconds")
+    elif opp and basvuruldu_mu({**opp, **payload}):
+        payload.setdefault("sent_at", datetime.now().isoformat(timespec="seconds"))
+        payload.setdefault("basvuru_yolu", "mail")
     updated = update_opportunity(opp_id, payload)
     if not updated:
         return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
@@ -577,6 +645,8 @@ def api_find_email(opp_id: int):
     opp = get_opportunity(opp_id)
     if not opp:
         return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    if kilit := _basvuru_kilidi(opp):
+        return kilit
     payload = request.get_json(silent=True) or {}
     profile = load_profile()
     known_site = (payload.get("website") or opp.get("website") or "").strip()
@@ -602,7 +672,7 @@ def api_batch_find_emails():
     payload = request.get_json(silent=True) or {}
     max_count = min(15, max(1, int(payload.get("max_count") or 8)))
     profile = load_profile()
-    items = [o for o in list_opportunities() if not (o.get("selected_email") or "").strip()][:max_count]
+    items = [o for o in list_opportunities(status="basvurulmamis") if not (o.get("selected_email") or "").strip()][:max_count]
 
     found_count = 0
     for opp in items:
@@ -668,6 +738,8 @@ def api_prepare_draft(opp_id: int):
     payload = request.get_json(silent=True) or {}
     profile = load_profile()
     is_followup = bool(payload.get("is_followup"))
+    if not is_followup and (kilit := _basvuru_kilidi(opp)):
+        return kilit
     cv_choice = payload.get("cv_choice", "auto")
     lang = payload.get("lang", "auto")
 
@@ -692,7 +764,8 @@ def api_prepare_draft(opp_id: int):
     if opp["status"] == "yeni":
         new_status = "taslak"
 
-    updated = update_opportunity(
+    # Takip taslağı, giden ilk mailin kaydını ezmesin
+    updated = update_opportunity(opp_id, {"eml_path": eml_name}) if basvuruldu_mu(opp) else update_opportunity(
         opp_id,
         {
             "selected_email": to_email,
@@ -742,6 +815,8 @@ def api_send_opportunity(opp_id: int):
     body = (payload.get("body") or opp.get("draft_body") or "").strip()
     is_followup = bool(payload.get("is_followup"))
     force_resend = bool(payload.get("force_resend"))
+    if not is_followup and not force_resend and (kilit := _basvuru_kilidi(opp)):
+        return kilit
     cv_choice = payload.get("cv_choice", "auto")
 
     if not subject or not body:
@@ -765,9 +840,84 @@ def api_send_opportunity(opp_id: int):
 
 @app.post("/api/tracker/check-replies")
 def api_check_replies():
-    items = list_opportunities()
-    res = check_imap_replies(items)
-    return jsonify(res)
+    return jsonify(check_imap_replies())
+
+
+# ----------------- BAŞVURULARIM -----------------
+
+
+@app.get("/api/applications")
+def api_applications():
+    settings = load_settings(mask_secrets=True)
+    return jsonify(
+        {
+            "items": list_applications(followup_days=settings.get("followup_days", 3)),
+            "can_sync": bool(settings.get("smtp_user") and settings.get("has_smtp_password")),
+            "has_list": bool(list_basvuru()),
+        }
+    )
+
+
+def _basvuru_bilgisi(payload: dict[str, Any]) -> tuple[str, str, str]:
+    """(yol, tarih, hata) döner."""
+    yol = payload.get("basvuru_yolu") or ""
+    if yol not in BASVURU_YOLLARI:
+        return "", "", "Nasıl başvurduğunu seç."
+    bugun = datetime.now().date()
+    try:
+        tarih = datetime.strptime(payload.get("tarih") or bugun.isoformat(), "%Y-%m-%d").date()
+    except ValueError:
+        return "", "", "Tarih geçersiz."
+    if tarih > bugun:
+        return "", "", "Başvuru tarihi gelecekte olamaz."
+    return yol, tarih.isoformat(), ""
+
+
+@app.post("/api/opportunities/<int:opp_id>/applied")
+def api_mark_applied(opp_id: int):
+    opp = get_opportunity(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
+    if kilit := _basvuru_kilidi(opp):
+        return kilit
+    yol, tarih, hata = _basvuru_bilgisi(request.get_json(silent=True) or {})
+    if hata:
+        return jsonify({"ok": False, "message": hata}), 400
+    return jsonify({"ok": True, "message": f"{opp['company_name']} başvuruldu olarak işaretlendi.", "opportunity": mark_applied(opp_id, yol, tarih)})
+
+
+@app.post("/api/opportunities/<int:opp_id>/applied/undo")
+def api_undo_applied(opp_id: int):
+    opp = undo_applied(opp_id)
+    if not opp:
+        return jsonify({"ok": False, "message": "Bu kayıt geri alınamaz; mail gerçekten gitmiş ya da başvuru yok."}), 409
+    return jsonify({"ok": True, "message": f"{opp['company_name']} yeniden radara taşındı.", "opportunity": opp})
+
+
+@app.post("/api/applications/manual")
+def api_manual_application():
+    payload = request.get_json(silent=True) or {}
+    sirket = (payload.get("company_name") or "").strip()
+    url = (payload.get("url") or "").strip()
+    if not sirket:
+        return jsonify({"ok": False, "message": "Şirket adını yaz."}), 400
+    if url and not url.lower().startswith(("http://", "https://")):
+        return jsonify({"ok": False, "message": "Bağlantı http:// ya da https:// ile başlamalı."}), 400
+    yol, tarih, hata = _basvuru_bilgisi(payload)
+    if hata:
+        return jsonify({"ok": False, "message": hata}), 400
+    opp, _ = upsert_opportunity({"company_name": sirket, "title": (payload.get("title") or "").strip(), "url": url, "source": "manuel"})
+    if kilit := _basvuru_kilidi(opp):
+        return kilit
+    return jsonify({"ok": True, "message": f"{opp['company_name']} başvurularına eklendi.", "opportunity": mark_applied(opp["id"], yol, tarih)})
+
+
+@app.post("/api/applications/sync")
+def api_sync_applications():
+    giden, gelen = sync_sent_from_mailbox(), check_imap_replies()
+    hatalar = [s["message"] for s in (giden, gelen) if not s["ok"]]
+    mesaj = " ".join(hatalar) if hatalar else (f"Gmail'den gönderdiğin {len(giden['found'])} başvuru eklendi. " if giden["found"] else "") + gelen["message"]
+    return jsonify({"ok": not hatalar, "message": mesaj, "changed": len(giden["found"]) + gelen["matched"] + gelen.get("auto", 0)})
 
 
 @app.get("/api/export/csv")

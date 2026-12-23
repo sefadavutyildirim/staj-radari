@@ -22,6 +22,9 @@
    - **Doğrudan Gönderim ve Yanıt Takibi (İsteğe Bağlı):** Kendi e-posta uygulama şifreni girersen günlük spam koruması ile doğrudan gönderir ve gelen kutusundan (IMAP) yanıtları eşleştirir.
    - **Mülakat Hazırlığı:** Her şirket için adayın projelerine ve ilana özel 6 mülakat sorusu + STAR/XYZ cevap stratejisi + şirkete sorulacak 3 soru üretir.
 
+6. **4. Sekme - Başvurularım:** Başvurduğun her yer tek listede ve kilitli durur. Formdan ya da ilan sitesinden başvurduklarını "Başvurdum" ile işaretlersin; Gmail taslağından gönderdiklerin ve gelen yanıtlar mail ayarı varsa kendiliğinden işlenir. Otomatik onaylar yanıt sayılmaz.
+7. **Başvuru Sayfası (`/basvuru`):** Elle doğrulanmış yerleri uygunluk grubu, yaka ve uzaklığa göre sıralar. Her kartta gerekçe, risk, harita, düzenlenebilir mail ve eklenecek CV durur. Gönder ikinci onay ister; "Gmail'e taslak koy" CV ekli taslak bırakır. Tahmini adrese gönderim kapalıdır. Başvurulan yerler ayrı bölümde salt okunur durur; Gmail taslağından gönderilenler açılışta Gönderilenler klasöründen bulunup işlenir. Liste `opportunities.basvuru` alanından okunur, kişisel içerik yalnız `data/` içinde kalır.
+
 ---
 
 ## 3 Adımda Kurulum (Windows / Mac / Linux)
@@ -90,7 +93,7 @@ Kendi Gmail hesabından doğrudan göndermek ve gelen kutusundan yanıtları tak
 ## Gizlilik ve Arkadaşlarına Paylaşma
 
 - Tüm kişisel bilgilerin, CV dosyaların, başvuru veritabanın ve anahtarların **yalnızca kendi bilgisayarındaki `data/` klasöründe** saklanır; hiçbir üçüncü parti sunucuya gönderilmez.
-- Kullandıktan sonra klasörü arkadaşına göndermek istersen **`ARKADASA_GONDER_ZIP.bat`** dosyasına çift tıkla (veya 5. sekmeden **Temiz Zip İndir**'e bas). Senin CV, profil ve şifre dosyaların otomatik dışarıda bırakılarak tertemiz bir paylaşım zipi üretilir.
+- Kullandıktan sonra klasörü arkadaşına göndermek istersen **`ARKADASA_GONDER_ZIP.bat`** dosyasına çift tıkla (veya 6. sekmeden **Temiz Zip İndir**'e bas). Senin CV, profil ve şifre dosyaların otomatik dışarıda bırakılarak tertemiz bir paylaşım zipi üretilir.
 
 ## Testleri Çalıştırma
 ```bash
