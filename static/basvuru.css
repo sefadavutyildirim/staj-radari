@@ -5,6 +5,11 @@ a{color:var(--ana)}
 header{display:flex;justify-content:space-between;align-items:end;gap:16px;padding:26px 0 14px}
 h1{font-size:26px;line-height:1.2;margin:0}
 header p{margin:4px 0 0;color:var(--soluk)}
+header nav{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:flex-end}
+header nav button{border:1px solid var(--ana);border-radius:7px;padding:7px 12px;background:var(--yuzey);color:var(--ana);cursor:pointer}
+#mesaj:empty{display:none}
+#mesaj{margin:0 0 8px;padding:10px 14px;background:var(--uyari2);border-radius:8px}
+.bos ol{padding-left:20px}
 .suzgec{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;background:var(--zemin)}
 input,select,textarea,button{font:inherit;color:inherit}
 input,select,textarea{background:var(--yuzey);border:1px solid var(--cizgi);border-radius:7px;padding:8px 10px;min-width:0}

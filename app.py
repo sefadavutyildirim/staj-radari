@@ -10,11 +10,14 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, render_template, request, send_file
 
 from scripts.paketle import create_clean_share_zip
 from src import config
+from src.ai_helper import ad_kesin_mi, ai_gonderebilir, ai_is_configured, dene_ai
+from src.alan_cv import alan_cv_duzelt, alan_cvleri_uret, alana_gore_profil, listeyi_hazirla, onerilen_alanlar
 from src.config import (
     ensure_dirs,
     load_profile,
@@ -77,6 +80,15 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
 
+@app.before_request
+def _yalniz_bu_bilgisayar():
+    """Tarayıcıda açık başka bir site, arkadan bu uygulamaya mail gönderttiremesin ya da veri okuyamasın."""
+    kaynak = request.headers.get("Origin")
+    if urlsplit(f"//{request.host}").hostname not in ("127.0.0.1", "localhost") or (kaynak and urlsplit(kaynak).netloc != request.host):
+        return jsonify({"ok": False, "message": "Bu uygulama yalnız kendi bilgisayarından ve kendi sayfasından kullanılabilir."}), 403
+    return None
+
+
 @app.after_request
 def _disable_browser_cache(response):
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -106,6 +118,79 @@ def basvuru_sayfasi() -> str:
     return render_template("basvuru.html")
 
 
+# CV'ye ya da maile kullanıcının adını yazan uçlar; ad boşken "Ad Soyad" imzalı belge çıkmasın
+AD_GEREKEN = {"api_mailbox_draft", "api_apply_cv_suggestions", "api_generate_master_cv", "api_tailor_cv", "api_prepare_draft", "api_send_opportunity"}
+
+
+@app.before_request
+def _once_ad():
+    if request.endpoint in AD_GEREKEN and not (load_profile().get("full_name") or "").strip():
+        return jsonify({"ok": False, "message": "Önce 2. sekmede adını ve soyadını yazıp kaydet."}), 400
+    return None
+
+
+@app.get("/rehber")
+def rehber_sayfasi() -> str:
+    return render_template("rehber.html")
+
+
+@app.get("/api/durum")
+def api_durum():
+    """Rehberin hangi adımda olduğunu göstermesi için; anahtar ve şifre asla dönmez."""
+    profile, settings = load_profile(), load_settings(mask_secrets=True)
+    return jsonify(
+        {
+            "cv": bool(profile.get("full_name")),
+            "ad": profile.get("full_name", ""),
+            "ai_hazir": ai_gonderebilir(),
+            "ai": ai_is_configured(),
+            "ai_provider": settings.get("ai_provider", "none"),
+            "mail": bool(settings.get("smtp_user") and settings.get("has_smtp_password")),
+            "mail_adresi": settings.get("smtp_user", ""),
+            "alan_cv": len(profile.get("alan_cvleri") or []),
+            "liste": len(list_basvuru()),
+        }
+    )
+
+
+@app.post("/api/ai/test")
+def api_ai_test():
+    return jsonify(dene_ai())
+
+
+@app.get("/api/cv/alanlar")
+def api_alan_cvleri():
+    profile = load_profile()
+    return jsonify({"items": profile.get("alan_cvleri") or [], "oneri": onerilen_alanlar(profile)})
+
+
+@app.post("/api/cv/alanlar")
+def api_alan_cvleri_uret():
+    alanlar = [str(a) for a in (request.get_json(silent=True) or {}).get("alanlar") or []]
+    if not load_profile().get("full_name"):
+        return jsonify({"ok": False, "message": "Önce CV'ni yükle ya da aşağıdaki formda bilgilerini doldur."}), 400
+    kayitlar = alan_cvleri_uret(alanlar)
+    if not kayitlar:
+        return jsonify({"ok": False, "message": "En az bir alan yaz. Örneğin: Veri Analizi, Yazılım"}), 400
+    yazan = "yapay zeka" if all(k["ai"] for k in kayitlar) else "hazır kalıp"
+    ek = " Yapay zekanın yazması için 2. sekmede adını ve soyadını kaydet." if ai_is_configured() and not ai_gonderebilir() else ""
+    return jsonify({"ok": True, "items": kayitlar, "message": f"{len(kayitlar)} ayrı CV hazır. Özetleri {yazan} yazdı, göndermeden önce oku.{ek}"})
+
+
+@app.patch("/api/cv/alanlar")
+def api_alan_cv_duzelt():
+    p = request.get_json(silent=True) or {}
+    kayitlar = alan_cv_duzelt(str(p.get("alan") or ""), str(p.get("baslik") or ""), str(p.get("ozet") or ""))
+    if kayitlar is None:
+        return jsonify({"ok": False, "message": "Başlık ve özet boş olamaz."}), 400
+    return jsonify({"ok": True, "items": kayitlar, "message": "CV yeni metinle yeniden üretildi."})
+
+
+@app.post("/api/basvuru/hazirla")
+def api_basvuru_hazirla():
+    return jsonify(listeyi_hazirla())
+
+
 @app.get("/api/basvuru")
 def api_basvuru():
     settings = load_settings(mask_secrets=True)
@@ -115,6 +200,7 @@ def api_basvuru():
             "items": list_basvuru(followup_days=settings.get("followup_days", 3)),
             "cvs": cvs,
             "can_send": bool(settings.get("has_smtp_password")),
+            "ai": ai_is_configured(),
         }
     )
 
@@ -204,6 +290,8 @@ def api_save_profile():
             payload["work_days"] = int(payload["work_days"])
         except (TypeError, ValueError):
             payload["work_days"] = 20
+    if "full_name" in payload:
+        payload["ad_onayli"] = len(str(payload["full_name"] or "").split()) >= 2
     payload["completed"] = bool(payload.get("full_name") and (payload.get("department") or payload.get("target_roles")))
     profile = save_profile(payload)
 
@@ -232,7 +320,7 @@ def api_ai_apply_instructions():
                 "ok": True,
                 "ai_reply": "",
                 "rescored": 0,
-                "message": "Özel talimatların kaydedildi. Yapay zekanın bu kurallara göre ilan puanlaması ve öneri üretmesi için 1. veya 5. sekmeden ücretsiz Gemini/Groq/Ollama bağlayabilirsin.",
+                "message": "Özel talimatların kaydedildi. Yapay zekanın bu kurallara göre ilan puanlaması ve öneri üretmesi için 1. veya 6. sekmeden ücretsiz Gemini/Groq/Ollama bağlayabilirsin.",
             }
         )
 
@@ -318,7 +406,8 @@ def api_upload_cv():
         if v not in (None, "", []):
             updates[k] = v
 
-    if updates.get("full_name") and (updates.get("department") or updates.get("target_roles")):
+    updates.pop("full_name", None)  # adı yalnız kullanıcı yazar
+    if profile.get("full_name") and (updates.get("department") or updates.get("target_roles")):
         updates["completed"] = True
 
     profile = save_profile(updates)
@@ -340,6 +429,8 @@ def api_upload_cv():
             "message": (
                 f"CV okundu! {len([k for k, v in extracted.items() if v not in (None, '', [])])} alan otomatik dolduruldu "
                 + ("ve yapay zeka önerileri hazırlandı." if ai_powered else "ve denetim önerileri hazırlandı.")
+                + ("" if ad_kesin_mi() else " Şimdi 2. sekmede adını ve soyadını yazıp kaydet.")
+                + (" Adını bilmeden gizleyemediğim için metni yapay zekaya göndermedim; kaydettikten sonra CV'ni yeniden yükle." if ai_is_configured() and not ai_powered and not ad_kesin_mi() else "")
             ),
         }
     )
@@ -743,7 +834,7 @@ def api_prepare_draft(opp_id: int):
     cv_choice = payload.get("cv_choice", "auto")
     lang = payload.get("lang", "auto")
 
-    draft = draft_application_email(profile, opp, is_followup=is_followup, lang=lang)
+    draft = draft_application_email(alana_gore_profil(profile, opp.get("custom_cv_path") or ""), opp, is_followup=is_followup, lang=lang)
     subject = (payload.get("subject") or draft["subject"]).strip()
     body = (payload.get("body") or draft["body"]).strip()
     to_email = (payload.get("to_email") or opp.get("selected_email") or "").strip()

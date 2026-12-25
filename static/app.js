@@ -36,7 +36,7 @@ function showToast(msg, type = "info") {
   el.textContent = msg;
   el.className = `toast ${type}`;
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.add("hidden"), 4500);
+  el._t = setTimeout(() => el.classList.add("hidden"), Math.max(4500, String(msg).length * 60));
 }
 
 async function api(url, options = {}) {
@@ -62,7 +62,7 @@ function switchTab(tabName) {
   if (tabName === "applications") openApplications();
 }
 
-document.querySelectorAll(".nav-btn").forEach((btn) => {
+document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
@@ -95,6 +95,7 @@ async function bootstrap() {
   fillProfileForm();
   renderCvCenter();
   fillSettingsForm();
+  await loadAlanCvs();
   await loadOpportunities();
 }
 
@@ -174,6 +175,7 @@ document.getElementById("btnUploadCv").addEventListener("click", async (ev) => {
     showToast(res.message || "CV yüklendi ve tüm bilgiler 2. sekmeye aktarıldı.", "success");
     // Otomatik olarak 2. sekmeye geç!
     switchTab("profile");
+    if (!res.profile.ad_onayli) document.querySelector('#profileForm [name="full_name"]').focus();
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -514,6 +516,7 @@ document.getElementById("btnApplySuggestions").addEventListener("click", async (
   await saveProfileFromForm();
   const approved = [...document.querySelectorAll(".cv-sug-check:checked")].map((c) => c.value);
   const res = await api("/api/cv/apply-suggestions", { method: "POST", body: { approved_ids: approved } });
+  if (!res.ok) return showToast(res.message, "error");
   state.profile = res.profile;
   state.cvAudit = res.cv_audit;
   fillProfileForm();
@@ -544,9 +547,85 @@ document.getElementById("btnRefreshAiSug").addEventListener("click", async (ev) 
 document.getElementById("btnGenMasterCv").addEventListener("click", async () => {
   await saveProfileFromForm();
   const res = await api("/api/cv/generate-master", { method: "POST" });
+  if (!res.ok) return showToast(res.message, "error");
   state.profile = res.profile;
   renderCvCenter();
   showToast(res.message, "success");
+});
+
+// ----------------- ALANA GÖRE AYRI CV'LER -----------------
+
+function renderAlanCvs(items) {
+  document.getElementById("alanCvList").innerHTML = items
+    .map(
+      (k, i) => `
+      <div class="repeat-row alan-cv" data-i="${i}">
+        <div class="row-between wrap">
+          <strong>${esc(k.alan)}</strong>
+          <div class="row-gap wrap">
+            <a class="btn btn-sm btn-secondary" href="/files/cv/${esc(k.pdf)}" target="_blank" rel="noopener">PDF'i aç</a>
+            <a class="btn btn-sm btn-outline" href="/files/cv/${esc(k.docx)}?download=1">Word indir</a>
+          </div>
+        </div>
+        <label>CV'nin üstündeki unvan<input type="text" class="alan-baslik" value="${esc(k.baslik)}"></label>
+        <label>Özet<textarea class="alan-ozet" rows="4">${esc(k.ozet)}</textarea></label>
+        <div><button type="button" class="btn btn-sm btn-outline alan-kaydet">Kaydet ve CV'yi yenile</button></div>
+      </div>`
+    )
+    .join("");
+  document.querySelectorAll(".alan-cv").forEach((satir) => {
+    satir.querySelector(".alan-kaydet").addEventListener("click", async (ev) => {
+      ev.currentTarget.disabled = true;
+      const res = await api("/api/cv/alanlar", {
+        method: "PATCH",
+        body: {
+          alan: items[Number(satir.dataset.i)].alan,
+          baslik: satir.querySelector(".alan-baslik").value,
+          ozet: satir.querySelector(".alan-ozet").value,
+        },
+      });
+      satir.querySelector(".alan-kaydet").disabled = false;
+      showToast(res.message, res.ok ? "success" : "error");
+    });
+  });
+}
+
+async function loadAlanCvs() {
+  const res = await api("/api/cv/alanlar");
+  const items = res.items || [];
+  document.getElementById("alanInput").value = (items.length ? items.map((k) => k.alan) : res.oneri || []).join(", ");
+  renderAlanCvs(items);
+}
+
+document.getElementById("btnAlanCv").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  const durum = document.getElementById("alanCvStatus");
+  const alanlar = document.getElementById("alanInput").value.split(",").map((a) => a.trim()).filter(Boolean);
+  if (document.querySelector(".alan-cv") && !confirm("CV'ler yeniden yazılacak, özetlerde yaptığın düzeltmeler silinecek. Devam edilsin mi?")) return;
+  btn.disabled = true;
+  durum.textContent = "Hazırlanıyor, yapay zeka bağlıysa bir dakikayı bulabilir...";
+  try {
+    if (document.querySelector('#profileForm [name="full_name"]').value.trim()) await saveProfileFromForm();
+    const res = await api("/api/cv/alanlar", { method: "POST", body: { alanlar } });
+    durum.textContent = res.message;
+    if (res.ok) renderAlanCvs(res.items);
+  } catch (err) {
+    durum.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("btnBasvuruHazirla").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  try {
+    const res = await api("/api/basvuru/hazirla", { method: "POST" });
+    if (res.ok) location.href = "/basvuru";
+    else showToast(res.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // ----------------- 3. İLAN & ŞİRKET RADARI -----------------
@@ -789,7 +868,7 @@ window.tailorCvForOpp = async function (id, btn) {
   btn.textContent = "Üretiliyor...";
   try {
     const res = await api(`/api/opportunities/${id}/tailor-cv`, { method: "POST" });
-    showToast(res.message, "success");
+    showToast(res.message, res.ok ? "success" : "error");
     await loadOpportunities();
   } catch (err) {
     showToast(err.message, "error");
@@ -897,6 +976,7 @@ document.getElementById("btnModalDownloadEml").addEventListener("click", async (
       cv_choice: document.getElementById("modalCvChoice").value,
     },
   });
+  if (!res.ok) return showToast(res.message, "error");
   window.location.href = `/files/drafts/${encodeURIComponent(res.eml_filename)}`;
   showToast("Ekli CV içeren .eml taslağı indirildi. Çift tıklayıp gönderebilirsin.", "success");
 });
@@ -1290,6 +1370,8 @@ document.getElementById("btnResetAll").addEventListener("click", async () => {
   switchTab("cv-upload");
 });
 
+const HASH_TABS = { "#cv": "cv-upload", "#profil": "profile", "#alanlar": "profile", "#radar": "radar", "#basvurularim": "applications", "#ayarlar": "settings" };
 bootstrap().then(() => {
-  if (location.hash === "#basvurularim") switchTab("applications");
+  if (HASH_TABS[location.hash]) switchTab(HASH_TABS[location.hash]);
+  if (location.hash === "#alanlar") document.getElementById("alanCvCard").scrollIntoView();
 });

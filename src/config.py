@@ -25,6 +25,20 @@ PROFILE_PATH = DATA_DIR / "profil.json"
 SETTINGS_PATH = DATA_DIR / "ayarlar.json"
 
 
+# Uygulama şifresiyle bağlanabilen sağlayıcılar: (SMTP adresi, SMTP portu, IMAP adresi)
+MAIL_SUNUCULARI: dict[str, tuple[str, int, str]] = {
+    **dict.fromkeys(("gmail.com", "googlemail.com"), ("smtp.gmail.com", 587, "imap.gmail.com")),
+    **dict.fromkeys(("yandex.com", "yandex.com.tr"), ("smtp.yandex.com", 465, "imap.yandex.com")),
+    **dict.fromkeys(("icloud.com", "me.com", "mac.com"), ("smtp.mail.me.com", 587, "imap.mail.me.com")),
+}
+# Microsoft kişisel hesaplarda uygulama şifresini kabul etmiyor
+MICROSOFT_ALANLARI = ("outlook.com", "outlook.com.tr", "hotmail.com", "hotmail.com.tr", "live.com", "windowslive.com", "msn.com")
+
+
+def mail_alani(adres: str) -> str:
+    return (adres or "").strip().lower().rpartition("@")[2]
+
+
 def ensure_dirs() -> None:
     """Kullanıcı veri klasörlerini oluşturur."""
     for folder in (DATA_DIR, CV_DIR, UPLOAD_DIR, DRAFTS_DIR):
@@ -34,6 +48,7 @@ def ensure_dirs() -> None:
 DEFAULT_PROFILE: dict[str, Any] = {
     "completed": False,
     "full_name": "",
+    "ad_onayli": False,  # adını ve soyadını 2. sekmede kendisi kaydettiyse True; değilse yapay zekaya metin gitmez
     "email": "",
     "phone": "",
     "linkedin": "",
@@ -68,6 +83,7 @@ DEFAULT_PROFILE: dict[str, Any] = {
     "existing_cv_text": "",
     "ai_cv_suggestions": [],
     "ai_cv_powered": False,
+    "alan_cvleri": [],  # her alan için: alan, baslik, ozet, yetkinlikler, projeler, pdf, docx, html
     "master_cv_pdf": "",
     "master_cv_docx": "",
     "master_cv_html": "",
@@ -154,6 +170,14 @@ def load_settings(mask_secrets: bool = False) -> dict[str, Any]:
 def save_settings(data: dict[str, Any]) -> dict[str, Any]:
     ensure_dirs()
     current = load_settings(mask_secrets=False)
+    data = {k: v.strip() if isinstance(v, str) else v for k, v in data.items()}
+    # Google şifreyi dörderli gruplarla gösterir; kopyalanınca araya giren boşluklar girişi bozar
+    sifre = "".join(str(data.get("smtp_password") or "").split())
+    if len(sifre) == 16 and sifre.isalpha():
+        data["smtp_password"] = sifre
+    if data.get("ai_provider", "none") not in ("none", current["ai_provider"]) and not data.get("ai_api_key"):
+        current["ai_api_key"] = ""  # eski sağlayıcının anahtarı yenisine gitmesin
+    eski_sunucu = (current["smtp_host"], current["imap_host"])
     for key, value in data.items():
         if key in ("ai_api_key", "smtp_password") and value == "":
             # Boş bırakıldıysa kayıtlı şifreyi koru (clear_secrets açık değilse)
@@ -165,6 +189,13 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
                 pass
         elif key in DEFAULT_SETTINGS:
             current[key] = value
+    # Bilinen adreste sunucuyu kullanıcı yazmasın; elle girilmiş özel sunucuya dokunma
+    sunucu = MAIL_SUNUCULARI.get(mail_alani(current["smtp_user"])) if data.get("smtp_user") else None
+    if sunucu and (not data.get("smtp_host") or data["smtp_host"] in {s[0] for s in MAIL_SUNUCULARI.values()}):
+        current["smtp_host"], current["smtp_port"], current["imap_host"] = sunucu
+        current["imap_port"] = 993
+    if not data.get("smtp_password") and any(e and e != y for e, y in zip(eski_sunucu, (current["smtp_host"], current["imap_host"]))):
+        current["smtp_password"] = ""  # eski mail şirketinin şifresi yenisine gitmesin
     if data.get("clear_smtp_password"):
         current["smtp_password"] = ""
     if data.get("clear_ai_api_key"):

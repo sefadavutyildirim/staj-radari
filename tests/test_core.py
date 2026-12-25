@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import email
 import email.policy
+import email.utils
 import tempfile
 import unittest
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -329,7 +331,8 @@ Kurslar: SQL Uzmanlığı | Dil: Türkçe (ana dil), İngilizce (B1)
         body = resp.get_json()
         self.assertTrue(body["ok"])
         prof = body["profile"]
-        self.assertEqual(prof["full_name"], "Örnek Öğrenci")
+        self.assertEqual(prof["full_name"], "")  # adı kullanıcı kendisi yazar
+        self.assertIn("adını ve soyadını", body["message"])
         self.assertEqual(prof["email"], "ornek@example.com")
         self.assertEqual(prof["university"], "Örnek Teknik Üniversitesi")
         self.assertIn("Bilgisayar", prof["department"])
@@ -360,6 +363,7 @@ Kurslar: SQL Uzmanlığı | Dil: Türkçe (ana dil), İngilizce (B1)
                 "ai_cv_powered": True,
             }
         )
+        self.client.post("/api/profile", json={"full_name": "Örnek Öğrenci"})
         apply_res = self.client.post("/api/cv/apply-suggestions", json={"approved_ids": ["ai_1"]}).get_json()
         self.assertTrue(apply_res["ok"])
         self.assertIn("Power BI", apply_res["profile"]["skills"])
@@ -413,7 +417,10 @@ Kurslar: SQL Uzmanlığı | Dil: Türkçe (ana dil), İngilizce (B1)
 
 
 class BasvuruTest(unittest.TestCase):
-    setUp = StajRadariCoreTest.setUp
+    def setUp(self) -> None:
+        StajRadariCoreTest.setUp(self)
+        config.save_profile({"full_name": "Örnek Öğrenci"})  # ad boşken mail ve CV uçları kapalı
+
     tearDown = StajRadariCoreTest.tearDown
 
     def _ekle(self, ad, puan, yaka, km, **ek):
@@ -472,7 +479,7 @@ class BasvuruTest(unittest.TestCase):
         a = self._ekle("Giden", [40], "anadolu", 1, status="taslak", selected_email="bilgi@giden.example", draft_subject="Staj başvurusu")
         b = self._ekle("Bekleyen", [40], "anadolu", 2, status="taslak", selected_email="ik@bekleyen.example", draft_subject="Staj başvurusu")
         msg = mailer._build_message("ogrenci@example.com", "ik@giden.example", "Staj başvurusu", "Son metin")
-        msg["Date"] = "Tue, 22 Dec 2026 11:05:12 +0000"
+        msg["Date"] = email.utils.format_datetime(datetime.now(timezone.utc) - timedelta(hours=2))
         baska = mailer._build_message("ogrenci@example.com", "ik@bekleyen.example", "Başka konu", "x")
         with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
             kutu = sunucu.return_value.__enter__.return_value
@@ -547,7 +554,7 @@ class BasvuruTest(unittest.TestCase):
         self._ekle("A", [1], "anadolu", 1, status="taslak", selected_email="afirma@gmail.com", draft_subject="Staj")
         b = self._ekle("B", [1], "anadolu", 1, status="taslak", selected_email="bfirma@gmail.com", draft_subject="Staj")
         msg = mailer._build_message("ogrenci@example.com", "bfirma@gmail.com", "Staj", "x")
-        msg["Date"] = "Tue, 22 Dec 2026 11:05:12 +0000"
+        msg["Date"] = email.utils.format_datetime(datetime.now(timezone.utc) - timedelta(hours=2))
         with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
             kutu = sunucu.return_value.__enter__.return_value
             kutu.list.return_value = ("OK", [])

@@ -4,7 +4,7 @@ const DURUM = { yeni: "", taslak: "Taslak hazır", gonderildi: "Gönderildi", ta
 const YOL = { form: "Formla", ilan: "İlan sitesinden", diger: "Başka yoldan" };
 const GRUP = [["Çok uygun", "75 ve üzeri"], ["Uygun", "60 ile 74 arası"], ["Denenebilir", "60 altı"]];
 const PUAN = [["Alan ve görev", 40], ["Bildiğin araçlar", 25], ["Staj şartları", 25], ["Dil ve diğer", 10]];
-let kayitlar = [], cvler = [], gonderebilir = false, acik = null;
+let kayitlar = [], cvler = [], gonderebilir = false, yapayZeka = false, acik = null;
 
 function el(tag, ozellik = {}, ...cocuk) {
   const e = document.createElement(tag);
@@ -22,7 +22,8 @@ const grup = (o) => (puan(o) >= 75 ? 0 : puan(o) >= 60 ? 1 : 2);
 const formla = (o) => o.basvuru_yolu && o.basvuru_yolu !== "mail";
 const gitti = (o) => !["yeni", "taslak"].includes(o.status) && (o.status !== "red" || !!o.sent_at);
 const km = (o) => (o.basvuru.km == null ? "Uzaklık bilinmiyor" : `yaklaşık ${String(o.basvuru.km).replace(".", ",")} km`);
-const dis = (href, metin) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, metin);
+// Yalnız web adresi bağlantı olur; ilandan gelen başka türden adres tıklanamaz
+const dis = (href, metin) => ["http:", "https:"].includes(new URL(href, location.href).protocol) ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, metin) : null;
 
 async function istek(yol, veri, yontem = "POST") {
   try {
@@ -49,9 +50,11 @@ function bilgi(o) {
     el("h3", {}, "Neden uygun"), el("p", {}, b.neden),
     el("h3", {}, "Dikkat"), el("p", { class: "risk" }, b.risk),
     el("h3", {}, "Konum"), el("p", {}, `${b.adres} (${km(o)}) `, harita),
-    el("h3", {}, "Puanın dağılımı"),
-    el("dl", { class: "kirilim" }, ...PUAN.flatMap(([ad, en], i) => [el("dt", {}, ad), el("dd", {}, `${b.puan[i]} / ${en}`)])),
-    el("h3", {}, "Kaynak"), el("p", {}, dis(o.url, b.tur === "ilan" ? "İlanı aç" : "Şirket sayfasını aç")),
+    ...(b.otomatik
+      ? [el("h3", {}, "Puan nereden geliyor"), el("p", {}, "Program ilanın metnini CV'ndeki bilgilerle karşılaştırdı. Kimse elle kontrol etmedi.")]
+      : [el("h3", {}, "Puanın dağılımı"), el("dl", { class: "kirilim" }, ...PUAN.flatMap(([ad, en], i) => [el("dt", {}, ad), el("dd", {}, `${b.puan[i]} / ${en}`)]))]),
+    o.url || b.basvuru_url ? el("h3", {}, "Kaynak") : null,
+    o.url || b.basvuru_url ? el("p", {}, dis(o.url || b.basvuru_url, b.tur === "ilan" ? "İlanı aç" : "Şirket sayfasını aç")) : null,
     b.mail_kaynak ? el("p", {}, dis(b.mail_kaynak, "Mail adresinin göründüğü sayfa")) : null,
     o.reply_snippet ? el("p", {}, `Yanıt: ${o.reply_snippet}`) : null);
 }
@@ -79,6 +82,7 @@ function ayrinti(o) {
   const onay = el("div");
   const gonder = el("button", { class: "birincil", type: "button" }, "Gönder");
   const taslak = el("button", { type: "button" }, "Gmail'e taslak koy");
+  const yaz = el("button", { type: "button", hidden: !yapayZeka }, "Maili yapay zeka yazsın");
   const veri = () => ({ to_email: kime.value.trim(), subject: konu.value.trim(), body: metin.value.trim() });
   const denetle = () => { gonder.disabled = !gonderebilir || !kime.value.includes("@"); };
   denetle();
@@ -102,6 +106,15 @@ function ayrinti(o) {
     ozetYaz();
   };
   taslak.addEventListener("click", () => calistir(`/api/opportunities/${o.id}/mailbox-draft`));
+  yaz.addEventListener("click", async () => {
+    vazgec(); yaz.disabled = true;
+    sonuc.className = "sonuc"; sonuc.textContent = "Yazılıyor...";
+    const r = await istek(`/api/opportunities/${o.id}/prepare-draft`, { to_email: kime.value.trim() });
+    yaz.disabled = false;
+    if (!r.ok) return soyle(r);
+    Object.assign(o, r.opportunity); konu.value = r.subject; metin.value = r.body;
+    soyle({ ok: true, message: "Mail yenilendi. Göndermeden önce oku." }); baslikYenile(o);
+  });
   gonder.addEventListener("click", () => {
     onay.replaceChildren(el("div", { class: "onay" },
       el("div", {}, `Alıcı: ${kime.value.trim()}`), el("div", {}, `Ek: ${cv.value}`),
@@ -130,7 +143,7 @@ function ayrinti(o) {
     el("section", {},
       el("label", {}, "Alıcı", kime), el("label", {}, "Konu", konu), el("label", {}, "Mail", metin),
       el("label", {}, "Eklenecek CV", cv), bak,
-      el("div", { class: "dugme" }, gonder, taslak, basvurdum, b.basvuru_url ? dis(b.basvuru_url, b.tur === "ilan" ? "İlandan başvur" : "Siteden başvur") : null),
+      el("div", { class: "dugme" }, gonder, taslak, yaz, basvurdum, b.basvuru_url ? dis(b.basvuru_url, b.tur === "ilan" ? "İlandan başvur" : "Siteden başvur") : null),
       onay, sonuc));
 }
 
@@ -177,7 +190,8 @@ function tasi(o, mesaj) {
 }
 function ozetYaz() {
   const m = kayitlar.filter((o) => o.selected_email && !gitti(o)).length, g = kayitlar.filter(gitti).length;
-  $("ozet").textContent = `${kayitlar.length} yer, kalanlardan ${m} tanesine doğrudan mail atılabilir, ${g} tanesine başvurdun.` + (gonderebilir ? "" : " Mail ayarı eksik, gönderim kapalı.");
+  if (!kayitlar.length) return void ($("ozet").textContent = "Henüz yer eklenmedi.");
+  $("ozet").textContent = `${kayitlar.length} yer, kalanlardan ${m} tanesine doğrudan mail atılabilir, ${g} tanesine başvurdun.` + (gonderebilir ? "" : " Mail adresin bağlı değil, gönderim kapalı. Rehberin 3. adımında anlatılıyor.");
 }
 function ciz() {
   const f = Object.fromEntries(["ara", "yaka", "alan", "tur", "kanal", "durum", "sirala"].map((i) => [i, $(i).value]));
@@ -195,6 +209,11 @@ function ciz() {
   say();
   l = l.filter((o) => !gitti(o));
   if (!l.length && giden.length) return;
+  if (!kayitlar.length) {
+    return kutu.append(el("div", { class: "bos" }, el("p", {}, "Bu sayfa, radarda bulduğun yerleri CV'si ve mail metni hazır halde sıralar. Doldurmak için:"),
+      el("ol", {}, el("li", {}, el("a", { href: "/#alanlar" }, "Alanlarına göre CV'lerini hazırla")), el("li", {}, el("a", { href: "/#radar" }, "İlanları ve şirketleri tara")),
+        el("li", {}, "Yukarıdaki \"Radardaki yeni yerleri ekle\" düğmesine bas"))));
+  }
   if (!l.length) return kutu.append(el("p", { class: "bos" }, "Bu süzgeçlere uyan yer yok."));
   if (f.sirala === "yakin") {
     l = [...l].sort((a, b) => (a.basvuru.km ?? 999) - (b.basvuru.km ?? 999));
@@ -205,14 +224,22 @@ function ciz() {
     if (g.length) kutu.append(el("h2", {}, ad + " ", el("small", {}, `${not}, ${g.length} yer`)), ...g.map(kart));
   });
 }
+$("hazirla").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  const r = await istek("/api/basvuru/hazirla");
+  if (r.ok) return location.reload();
+  $("mesaj").textContent = r.message;
+  e.target.disabled = false;
+});
 (async () => {
   try {
     const d = await (await fetch("/api/basvuru")).json();
-    kayitlar = d.items; cvler = d.cvs; gonderebilir = d.can_send;
+    kayitlar = d.items; cvler = d.cvs; gonderebilir = d.can_send; yapayZeka = d.ai;
   } catch { $("ozet").textContent = "Liste yüklenemedi. Staj Radarı açık mı?"; return; }
   [...new Set(kayitlar.map((o) => o.basvuru.alan))].sort().forEach((a) => $("alan").append(el("option", { value: a }, a)));
   document.querySelector(".suzgec").addEventListener("input", ciz);
   ozetYaz(); ciz();
+  if (!gonderebilir || !kayitlar.length) return;
   // Gmail taslağından gönderilenler uygulamaya haber vermez; açılışta Gönderilenler'e bakılır
   const e = await istek("/api/basvuru/esitle");
   for (const yeni of e.items || []) {

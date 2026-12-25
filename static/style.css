@@ -66,6 +66,9 @@ body {
   cursor: pointer;
   transition: background .15s, color .15s;
 }
+a.nav-btn { text-decoration: none; }
+.repeat-row.alan-cv { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.nav-alt { padding-left: 28px; }
 .nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
 .nav-btn.active { background: #2563eb; color: #fff; font-weight: 600; }
 

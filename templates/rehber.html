@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Başlangıç rehberi - Staj Radarı</title>
+<link rel="stylesheet" href="/static/basvuru.css">
+<link rel="stylesheet" href="/static/rehber.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Başlangıç rehberi</h1>
+    <p>CV'ni yüklemekten şirketlere kendi mail adresinle başvurmaya kadar altı adım var. Sırayla git; 2. ve 3. adımı istemezsen atlayabilirsin.</p>
+  </div>
+  <a href="/">Staj Radarı'na dön</a>
+</header>
+
+<section class="gizlilik">
+  <h2>Bilgilerin nereye gidiyor?</h2>
+  <p>Staj Radarı bir internet sitesi değil, senin bilgisayarında çalışan bir program. Bize ait bir sunucu yok. CV'ni, şifreni, kime başvurduğunu biz göremeyiz, istesek de göremeyiz.</p>
+  <table>
+    <thead><tr><th scope="col">Ne</th><th scope="col">Nereye gider</th></tr></thead>
+    <tbody>
+      <tr><td>CV dosyan, başvuru listen, yapay zeka anahtarın, mail şifren</td><td>Hiçbir yere. Bu bilgisayarda, programın <b>data</b> klasöründe durur.</td></tr>
+      <tr><td>CV'nin metni ve başvurduğun ilanın bilgisi</td><td>Yalnız yapay zeka bağlarsan, seçtiğin yapay zekaya. Gitmeden önce adın, telefonun, mail adresin, TC kimlik numaran ve LinkedIn, GitHub bağlantıların metinden çıkarılır. Sen 2. sekmede adını yazıp kaydetmeden hiçbir metin gitmez.</td></tr>
+      <tr><td>Başvuru mailin ve ekindeki CV</td><td>Senin mail hesabından, yalnız "Evet, şimdi gönder" dediğin şirkete.</td></tr>
+      <tr><td>Aradığın pozisyon, şehir ve şirket adı</td><td>İlan sitelerine ve arama motoruna. Adın gitmez.</td></tr>
+    </tbody>
+  </table>
+  <p class="not">Google, ücretsiz Gemini kullanımında gönderilen metinleri ürünlerini geliştirmek için kullanıyor, inceleme yapan kişiler de bunları okuyabiliyor. Program numaraları ve bağlantıları yazılışından tanır, alışılmadık yazılmış olanı kaçırabilir. Doğum tarihini, açık adresi, sağlık bilgisini ve referans kişilerin adlarını çıkarmaz. Bunlar CV'nde varsa yüklemeden önce sil. Hiçbir metnin dışarı çıkmasını istemiyorsan 2. adımı atla ya da bilgisayarında çalışan Ollama'yı seç.</p>
+  <p class="not">Anahtarın ve mail şifren data klasöründe şifrelenmeden durur. Programı arkadaşına vereceksen klasörü kopyalama, 6. sekmedeki "Temiz Zip İndir" düğmesini kullan.</p>
+</section>
+
+<main id="adimlar">
+  <details class="adim" id="adim-cv">
+    <summary><span class="no">1</span><span class="baslik">CV'ni yükle</span><span class="hal"></span></summary>
+    <div class="govde">
+      <ol>
+        <li>1. sekmeyi aç, CV dosyanı kutuya bırak. PDF ya da Word olabilir.</li>
+        <li>"CV'yi Yükle" düğmesine bas. Bilgilerin 2. sekmedeki forma kendiliğinden yazılır.</li>
+        <li>2. sekmede adını ve soyadını kendin yaz. Yanlış okunan yer varsa düzelt, sonra kaydet.</li>
+      </ol>
+      <p>Hazır CV'n yoksa 2. sekmedeki formu elle doldur, CV'ni program hazırlar.</p>
+      <div class="dugme"><a class="birincil" href="/#cv">CV yükleme sayfasını aç</a><a href="/#profil">Formu elle doldur</a></div>
+    </div>
+  </details>
+
+  <details class="adim" id="adim-ai">
+    <summary><span class="no">2</span><span class="baslik">Yapay zekayı bağla <small>isteğe bağlı</small></span><span class="hal"></span></summary>
+    <div class="govde">
+      <p>Bağlarsan CV özetlerini ve mailleri senin projelerine göre yapay zeka yazar. Bağlamazsan program hazır kalıplarla çalışır, yine başvurabilirsin.</p>
+      <p>Bunun için bir <b>API anahtarı</b> gerekiyor. Anahtar, yapay zekanın "bu istek şu kişiden geliyor" demesini sağlayan uzun bir şifredir. Ücretsiz kullanım hakkı olduğu için Google Gemini ile başla.</p>
+      <ol>
+        <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google'ın anahtar sayfasını aç</a> ve Gmail hesabınla gir. Google bu hizmet için 18 yaş şartı koyuyor.</li>
+        <li>İlk girişte koşulları kabul etmeni ister. Kabul edince Google çoğu zaman bir anahtarı kendisi oluşturur.</li>
+        <li>Listede anahtar yoksa <b>Create API key</b> (API anahtarı oluştur) düğmesine bas.</li>
+        <li>Anahtarın yanındaki kopyalama simgesine bas. Harf ve rakamdan oluşan uzun bir yazıdır.</li>
+        <li>Buraya dön, kutuya yapıştır ve düğmeye bas. Kart bilgisi girmen gerekmez.</li>
+      </ol>
+      <form id="ai-form">
+        <label>Yapay zeka
+          <select id="ai-saglayici">
+            <option value="gemini">Google Gemini (ücretsiz hakkı var)</option>
+            <option value="groq">Groq (ücretsiz hakkı var)</option>
+            <option value="openai">OpenAI (ücretli)</option>
+            <option value="ollama">Ollama (bilgisayarında çalışır, anahtar istemez)</option>
+          </select>
+        </label>
+        <label id="ai-anahtar-kutu">Anahtar
+          <input type="password" id="ai-anahtar" autocomplete="off" placeholder="Kopyaladığın anahtarı buraya yapıştır">
+        </label>
+        <p class="kucuk" id="ai-adres"></p>
+        <div class="dugme"><button class="birincil" type="submit">Kaydet ve dene</button><button type="button" id="ai-kapat" hidden>Yapay zekayı kaldır</button></div>
+        <div class="sonuc" role="status"></div>
+      </form>
+      <p class="kucuk">Anahtarını kimseyle paylaşma, ekran görüntüsüne alma. Başkası ele geçirirse senin hakkını kullanır. Şüphelenirsen aynı sayfadan silip yenisini oluştur.</p>
+    </div>
+  </details>
+
+  <details class="adim" id="adim-mail">
+    <summary><span class="no">3</span><span class="baslik">Mail adresini bağla <small>isteğe bağlı</small></span><span class="hal"></span></summary>
+    <div class="govde">
+      <p>Bağlarsan başvuruları buradan, kendi adresinle gönderirsin. Şirket maili senden gelmiş görür, cevabı da sana yazar.</p>
+      <p>Bunun için Gmail şifren değil, <b>uygulama şifresi</b> gerekiyor. Google'ın yalnız bu program için verdiği 16 harflik ayrı bir şifredir. Sildiğin an programın erişimi biter, Gmail şifren değişmez.</p>
+      <ol>
+        <li><a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">Google hesabının güvenlik sayfasını aç</a> ve <b>2 Adımlı Doğrulama</b>'yı aç. Telefonuna kod gelir. Zaten açıksa bu adımı geç.</li>
+        <li><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Uygulama şifreleri sayfasını aç</a>. Google burada Gmail şifreni yeniden sorabilir.</li>
+        <li>Uygulama adı kutusuna <b>Staj Radarı</b> yaz, <b>Oluştur</b>'a bas.</li>
+        <li>Ekrana gelen 16 harfi kopyala. Pencereyi kapatınca bir daha gösterilmez.</li>
+        <li>Aşağıya mail adresini yaz, 16 harfi yapıştır ve düğmeye bas. Kendi adresine bir deneme maili gider.</li>
+      </ol>
+      <form id="mail-form">
+        <label>Mail adresin
+          <input type="email" id="mail-adres" autocomplete="off" placeholder="adin@gmail.com">
+        </label>
+        <label>Uygulama şifresi
+          <input type="password" id="mail-sifre" autocomplete="off" placeholder="16 harf, boşluklar kalabilir">
+        </label>
+        <div class="dugme"><button class="birincil" type="submit">Kaydet ve kendime deneme maili gönder</button><button type="button" id="mail-kapat" hidden>Mail bağlantısını kaldır</button></div>
+        <div class="sonuc" role="status"></div>
+      </form>
+      <p class="kucuk">Program bu şifreyle üç iş yapar: onayladığın maili gönderir, istersen taslak kutuna taslak koyar, başvurularına cevap gelmiş mi diye gönderilen ve gelen kutuna bakar. Mail silmez.</p>
+      <h3>Gmail kullanmıyorsan</h3>
+      <ul>
+        <li><b>Hotmail ve Outlook</b> bu yolla bağlanmıyor, Microsoft kapattı. Gmail adresi aç ya da aşağıdaki taslak yolunu kullan.</li>
+        <li><b>iCloud:</b> <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a> adresinde "Uygulamaya özel parolalar" bölümünden şifre al.</li>
+        <li><b>Yandex:</b> Mail ayarlarındaki "Posta programları" bölümünde uygulama şifrelerine izin ver, sonra <a href="https://id.yandex.com/security/app-passwords" target="_blank" rel="noopener noreferrer">uygulama şifresi oluştur</a>.</li>
+        <li><b>Okul maili:</b> Okulların çoğu buna izin vermez, Gmail kullan.</li>
+      </ul>
+      <h3>Şifre vermek istemiyorsan</h3>
+      <p>3. sekmedeki "Başvuru Hazırla / Gönder" penceresinden, CV'si eklenmiş maili dosya olarak indirip kendi mail programınla gönderebilirsin.</p>
+    </div>
+  </details>
+
+  <details class="adim" id="adim-alan">
+    <summary><span class="no">4</span><span class="baslik">Her alan için ayrı CV hazırla</span><span class="hal"></span></summary>
+    <div class="govde">
+      <p>Veri analizi stajına da yazılım stajına da başvuruyorsan ikisine aynı CV'yi göndermek seni zayıf gösterir. Program alanlarına göre en çok beş ayrı CV çıkarır: veri için Excel ve SQL işlerin, yazılım için kod projelerin başa gelir.</p>
+      <ol>
+        <li>2. sekmedeki "Alanlarına göre ayrı CV'ler" kutusuna alanlarını virgülle ayırarak yaz.</li>
+        <li>"CV'leri hazırla" düğmesine bas, çıkan PDF'leri aç ve oku.</li>
+        <li>Özeti beğenmediysen kutuda düzelt, "Kaydet ve CV'yi yenile" de.</li>
+      </ol>
+      <p>Programın yazdığı yer başlık ile özettir. Proje ve yetkinliklerin aynı kalır, yalnız sırası değişir. Görüşmede bunlar sorulacağı için sana uymayan cümleyi bırakma.</p>
+      <div class="dugme"><a class="birincil" href="/#alanlar">Alan CV'lerini hazırla</a></div>
+    </div>
+  </details>
+
+  <details class="adim" id="adim-liste">
+    <summary><span class="no">5</span><span class="baslik">Yerleri bul, listeni hazırla</span><span class="hal"></span></summary>
+    <div class="govde">
+      <ol>
+        <li>3. sekmede "Tara ve Profilime Göre Puanla" düğmesine bas. İlanlar ve şirketler gelir.</li>
+        <li>"E-Postası Eksik Şirketleri Tara" düğmesine bas. Program şirketlerin sitesinde mail adresi arar, her basışta 8 şirkete bakar.</li>
+        <li>"Başvuru sayfamı hazırla" düğmesine bas. Her yere uygun CV'n seçilir, maili yazılır.</li>
+      </ol>
+      <div class="dugme"><a class="birincil" href="/#radar">İlan radarını aç</a></div>
+    </div>
+  </details>
+
+  <details class="adim" id="adim-gonder">
+    <summary><span class="no">6</span><span class="baslik">Oku, düzelt, gönder</span><span class="hal"></span></summary>
+    <div class="govde">
+      <ol>
+        <li>Başvuru sayfasında bir şirkete tıkla. Neden uygun olduğu, dikkat edeceğin nokta ve hazır mail açılır.</li>
+        <li>Maili oku, değiştirmek istediğin yeri değiştir, eklenecek CV'yi kontrol et.</li>
+        <li>"Gönder"e bas. Program alıcıyı ve CV'yi gösterip bir kez daha sorar.</li>
+        <li>Formla başvurulan yerlerde "Siteden başvur" ile git, bitince "Başvurdum" de.</li>
+      </ol>
+      <p>Sen onaylamadan hiçbir şirkete mail gitmez. Aynı adrese ikinci başvuru ve sitede görülmemiş, tahmin edilmiş adrese gönderim engellenir. Günde en çok 25 mail çıkar, bu sayıyı 6. sekmeden değiştirebilirsin.</p>
+      <div class="dugme"><a class="birincil" href="/basvuru">Başvuru sayfasını aç</a></div>
+    </div>
+  </details>
+</main>
+
+<section class="takilan">
+  <h2>Takıldıysan</h2>
+  <details><summary>Google "Bu ayar hesabınız için kullanılamıyor" diyor</summary><p>2 Adımlı Doğrulama kapalı olabilir. Açıksa hesabın okul ya da iş hesabıdır, yalnız güvenlik anahtarıyla korunuyordur ya da Gelişmiş Koruma açıktır. En kolay çözüm kişisel bir Gmail hesabı kullanmak.</p></details>
+  <details><summary>Mail adresi ya da uygulama şifresi kabul edilmedi</summary><p>Büyük ihtimalle normal Gmail şifreni yazdın. 16 harfli uygulama şifresi gerekiyor. Google şifreni değiştirdiysen eski uygulama şifrelerin silinmiştir, yenisini oluştur.</p></details>
+  <details><summary>Gönder düğmesine basılmıyor</summary><p>Ya mail adresin bağlı değildir (3. adım) ya da o şirketin mail adresi bulunamamıştır. Adresi şirketin sitesinden bulursan "Alıcı" kutusuna yaz.</p></details>
+  <details><summary>Yapay zeka "kullanım hakkın dolu" diyor</summary><p>Ücretsiz hak belli sürelerde yenilenir. Biraz bekle ya da yarın dene. Bu sırada program hazır kalıplarla çalışmaya devam eder.</p></details>
+  <details><summary>Sayfa açılmıyor</summary><p>Programı başlatınca açılan siyah pencere kapanmış olabilir. O pencere açık kaldıkça program çalışır. BASLAT dosyasına yeniden çift tıkla.</p></details>
+</section>
+
+<section class="takilan">
+  <h2>Vazgeçersen</h2>
+  <ul>
+    <li>Mail erişimini kesmek için <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">uygulama şifreleri sayfasında</a> Staj Radarı'nı sil.</li>
+    <li>Yapay zeka anahtarını <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">anahtar sayfasından</a> sil.</li>
+    <li>Bu bilgisayardaki her şeyi silmek için 6. sekmede "Tüm Kişisel Verilerimi Sıfırla" düğmesine bas.</li>
+  </ul>
+</section>
+<script src="/static/rehber.js"></script>
+</body>
+</html>

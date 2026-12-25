@@ -12,7 +12,12 @@
     <h1>Staj başvuruları</h1>
     <p id="ozet">Yükleniyor...</p>
   </div>
-  <a href="/#basvurularim">Bütün başvurularım</a>
+  <nav>
+    <button type="button" id="hazirla">Radardaki yeni yerleri ekle</button>
+    <a href="/">Ana ekran</a>
+    <a href="/#basvurularim">Bütün başvurularım</a>
+    <a href="/rehber">Rehber</a>
+  </nav>
 </header>
 <div class="suzgec" role="group" aria-label="Süzgeçler">
   <input id="ara" type="search" placeholder="Şirket ya da ilçe ara" aria-label="Şirket ya da ilçe ara">
@@ -23,6 +28,7 @@
   <select id="durum" aria-label="Durum"><option value="">Bütün durumlar</option><option value="bekleyen">Başvurulmadı</option><option value="giden">Başvuruldu</option></select>
   <select id="sirala" aria-label="Sıralama"><option value="uygun">Önce en uygun</option><option value="yakin">Önce en yakın</option></select>
 </div>
+<p id="mesaj" role="status"></p>
 <main id="liste"></main>
 <footer>Uzaklıklar kuş uçuşu ve semt düzeyinde yaklaşıktır. Uygunluk puanı bir değerlendirmedir, şirketin cevabını göstermez.</footer>
 <script src="/static/basvuru.js"></script>

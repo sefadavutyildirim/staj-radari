@@ -10,7 +10,7 @@ from typing import Any
 from fpdf import FPDF
 
 from . import config
-from .ai_helper import ai_is_configured, generate_json, generate_text
+from .ai_helper import ai_gonderebilir, ai_is_configured, generate_json, generate_text
 
 
 def _slugify(text: str) -> str:
@@ -18,6 +18,10 @@ def _slugify(text: str) -> str:
     cleaned = text.translate(tr_map)
     cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "", cleaned).strip("-").lower()
     return cleaned[:48] or "ozgecmis"
+
+
+def alan_slug(alan: str) -> str:
+    return "_".join(w.capitalize() for w in _slugify(alan).split("-") if w)[:40] or "Alan"
 
 
 def extract_text_from_file(file_path: Path) -> str:
@@ -106,7 +110,7 @@ def parse_basic_info_from_cv(cv_text: str) -> dict[str, Any]:
     # Kişisel site / portföy (linkedin, github ve e-posta alan adı hariç)
     for m in re.finditer(r"\b(?:https?://)?(?:www\.)?([a-zA-Z0-9\-]+\.(?:com|com\.tr|dev|io|net|org|me))\b", cv_text, re.I):
         dom = m.group(1).lower()
-        if any(skip in dom for skip in ("gmail.", "hotmail.", "outlook.", "yahoo.", "linkedin.", "github.", "example.")):
+        if any(skip in dom for skip in ("gmail.", "hotmail.", "outlook.", "yahoo.", "linkedin.", "github.", "example.", "asp.net", "vb.net", "ado.net", "socket.io")):
             continue
         # E-posta adresinin @ sonrası olmasın
         start_idx = m.start()
@@ -124,12 +128,8 @@ def _heuristic_parse_cv(cv_text: str) -> dict[str, Any]:
     sections = _split_cv_sections(cv_text)
     lower_all = cv_text.lower()
 
-    # 1. Ad Soyad (genellikle ilk anlamlı satır)
+    # 1. Ad Soyad bilerek okunmaz: yanlış satırı ad sanmak gizliliği bozar, kullanıcı kendisi yazar
     header_lines = sections.get("header") or []
-    if header_lines:
-        first = re.split(r"[|·•]", header_lines[0])[0].strip()
-        if 4 <= len(first) <= 55 and "@" not in first and not re.search(r"\d{4}", first):
-            data["full_name"] = first
 
     # 2. Şehir
     for city in TURKEY_CITIES:
@@ -270,7 +270,7 @@ def extract_structured_profile_from_cv(cv_text: str) -> dict[str, Any]:
     ai_suggestions: list[dict[str, Any]] = []
     ai_powered = False
 
-    if ai_is_configured() and cv_text.strip():
+    if ai_gonderebilir() and cv_text.strip():
         prompt = (
             "Aşağıdaki özgeçmişi (CV) incele ve iki şey çıkar:\n"
             "1) 'profile': Tüm bilgileri eksiksiz yapılandırılmış JSON alanlarına doldur.\n"
@@ -298,13 +298,13 @@ def extract_structured_profile_from_cv(cv_text: str) -> dict[str, Any]:
             "}\n\n"
             f"CV METNİ:\n{cv_text[:5500]}"
         )
-        ai_result = generate_json(prompt)
+        ai_result = generate_json(prompt, cv_metni=cv_text, site=heuristic.get("portfolio") or "")
         if ai_result and isinstance(ai_result.get("profile"), dict):
             ai_powered = True
             ai_prof = ai_result["profile"]
             # AI'dan dolu gelen alanları temel ayrıştırmanın üstüne yaz
             for k, v in ai_prof.items():
-                if v not in (None, "", []):
+                if v not in (None, "", []) and k != "full_name":
                     heuristic[k] = v
             raw_sugs = ai_result.get("suggestions")
             if isinstance(raw_sugs, list):
@@ -791,8 +791,9 @@ def _render_cv_html(cv_data: dict[str, Any]) -> str:
 def generate_cv_files(
     profile: dict[str, Any],
     opportunity: dict[str, Any] | None = None,
+    alan: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Genel veya ilana özel ATS uyumlu PDF + HTML özgeçmiş üretir."""
+    """Genel, ilana özel ya da alana özel (alan_cv.py) ATS uyumlu PDF + Word + HTML özgeçmiş üretir."""
     config.ensure_dirs()
     ref_text = ""
     if opportunity:
@@ -832,6 +833,13 @@ def generate_cv_files(
         ref_text,
     )
 
+    projects = profile.get("projects") or []
+    if alan:
+        headline = alan["baslik"]
+        skills = alan["yetkinlikler"]
+        sira = {ad: i for i, ad in enumerate(alan["projeler"])}
+        projects = sorted(projects, key=lambda p: sira.get(p.get("name"), len(sira)))
+
     cv_data = {
         "full_name": full_name,
         "headline": headline,
@@ -842,13 +850,13 @@ def generate_cv_files(
         "github": profile.get("github", ""),
         "portfolio": profile.get("portfolio", ""),
         "internship_line": " | ".join(staj_parts),
-        "summary": _build_summary(profile, opportunity=opportunity),
+        "summary": alan["ozet"] if alan else _build_summary(profile, opportunity=opportunity),
         "university": profile.get("university", ""),
         "department": profile.get("department", ""),
         "grade": profile.get("grade", ""),
         "gpa": profile.get("gpa", ""),
         "skills": skills,
-        "projects": profile.get("projects") or [],
+        "projects": projects,
         "experience": profile.get("experience") or [],
         "languages": profile.get("languages") or [],
         "certificates": profile.get("certificates") or [],
@@ -858,6 +866,8 @@ def generate_cv_files(
     if opportunity:
         comp_slug = "_".join(w.capitalize() for w in _slugify(opportunity.get("company_name", "Sirket")).split("-") if w)[:24] or "Sirket"
         base_name = f"{name_slug}_{comp_slug}_CV"
+    elif alan:
+        base_name = f"{name_slug}_CV_Staj_{alan_slug(alan['alan'])}"
     else:
         base_name = f"{name_slug}_Staj_CV"
 
@@ -915,7 +925,7 @@ def generate_cv_files(
     def section(title_txt: str) -> None:
         pdf.set_font(font_family, "B", 10.5)
         pdf.set_text_color(15, 23, 42)
-        pdf.cell(0, 6, safe(title_txt.upper()), new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 6, safe(title_txt.replace("i", "İ").upper()), new_x="LMARGIN", new_y="NEXT")
         pdf.set_draw_color(203, 213, 225)
         pdf.set_line_width(0.25)
         pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
@@ -1050,7 +1060,7 @@ def _write_cv_docx(cv_data: dict[str, Any], docx_path: Path) -> None:
         h = doc.add_paragraph()
         h.paragraph_format.space_before = Pt(7)
         h.paragraph_format.space_after = Pt(2)
-        run = h.add_run(title.upper())
+        run = h.add_run(title.replace("i", "İ").upper())
         run.bold = True
         run.font.size = Pt(10.5)
         run.font.color.rgb = RGBColor(15, 23, 42)

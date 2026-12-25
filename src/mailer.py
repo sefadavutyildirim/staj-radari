@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from . import config
 from .ai_helper import ai_is_configured, generate_text
-from .config import load_settings
+from .config import MICROSOFT_ALANLARI, load_settings, mail_alani
 from .db import count_sent_today, has_sent_to_email, list_applications, list_opportunities, log_send, update_opportunity
 
 
@@ -39,6 +39,7 @@ def draft_application_email(
     opportunity: dict[str, Any],
     is_followup: bool = False,
     lang: str = "auto",
+    ai: bool = True,
 ) -> dict[str, str]:
     """CEO & İK onaylı ~110 kelimelik keskin, yüksek dönüşlü Türkçe veya İngilizce başvuru/takip e-postası üretir."""
     chosen_lang = _detect_email_language(opportunity) if lang == "auto" else (lang if lang in ("tr", "en") else "tr")
@@ -122,7 +123,7 @@ def draft_application_email(
 
     subject = f"{dept or 'Staj'} | {full_name} - {staj_tipi}{sgk_etiket}"
 
-    if ai_is_configured():
+    if ai and ai_is_configured():
         ai_inst = (profile.get("ai_instructions") or "").strip()
         prompt = (
             f"Sen Senior CEO ve İK onaylı kısa soğuk e-posta uzmanısın. {company} ekibine gidecek EN FAZLA 110 kelimelik, "
@@ -462,6 +463,19 @@ def _smtp_deliver(
             server.send_message(msg)
 
 
+def mail_hatasi(exc: Exception, user: str = "") -> str:
+    """Sunucudan gelen İngilizce hatayı ne yapılacağını söyleyen Türkçe cümleye çevirir."""
+    if mail_alani(user) in MICROSOFT_ALANLARI:
+        return "Hotmail ve Outlook, uygulamaların şifreyle mail göndermesine izin vermiyor. Gmail adresi kullan ya da başvuruyu taslak olarak indirip kendin gönder."
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "Mail adresi ya da uygulama şifresi kabul edilmedi. Normal mail şifreni değil, 16 harfli uygulama şifresini girdiğinden emin ol. Google şifreni değiştirdiysen eski uygulama şifresi silinir, yenisini oluştur."
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "Alıcı adresi kabul edilmedi. Adreste yazım hatası olabilir."
+    if isinstance(exc, (OSError, smtplib.SMTPServerDisconnected)) and not isinstance(exc, smtplib.SMTPResponseException):
+        return "Mail sunucusuna ulaşılamadı. İnternetini kontrol et; okul ya da iş yeri ağı mail göndermeyi engelliyor olabilir."
+    return f"Mail gönderilemedi: {exc}"
+
+
 def send_test_email(to_email: str = "") -> dict[str, Any]:
     """Kullanıcının SMTP ayarlarını doğrulamak için kendi hesabına test e-postası gönderir."""
     cfg = load_settings(mask_secrets=False)
@@ -488,7 +502,7 @@ def send_test_email(to_email: str = "") -> dict[str, Any]:
         return {"ok": True, "message": f"Test e-postası {target} adresine gönderildi."}
     except Exception as exc:
         log_send(None, target, msg["Subject"], "test", "hata", str(exc))
-        return {"ok": False, "message": f"Gönderim başarısız: {exc}"}
+        return {"ok": False, "message": mail_hatasi(exc, user)}
 
 
 def send_opportunity_email(
@@ -566,7 +580,7 @@ def send_opportunity_email(
         return {"ok": True, "message": f"E-posta {to_email} adresine başarıyla gönderildi."}
     except Exception as exc:
         log_send(opportunity["id"], to_email, subject, kind, "hata", str(exc))
-        return {"ok": False, "message": f"Gönderim hatası: {exc}"}
+        return {"ok": False, "message": mail_hatasi(exc, user)}
 
 
 def _decode_mime_header(value: str) -> str:

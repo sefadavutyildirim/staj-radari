@@ -9,6 +9,7 @@
    - CV'ni otomatik eleme sistemleri (ATS) ve **Google XYZ başarı formülü** (`[X sonucunu], [Y ölçütüyle], [Z yöntemiyle] başardım`) açısından denetler.
    - Onay kutulu iyileştirme önerileri sunar; onayladıklarını uygular ve tek sütun, 1 sayfalık profesyonel dosya adlı **hem PDF hem Word (`.docx`)** CV üretir.
    - İstersen tek genel CV kullan, istersen her şirket için ayrı **pozisyona özel CV** üret.
+   - **Alanına göre ayrı CV'ler:** En çok 5 alan yaz (örneğin Veri Analizi, Yazılım); her biri için o alana uyan proje ve araçların başa geldiği ayrı PDF ve Word çıkar. Yalnız başlık ve özet yazılır, CV'nde olmayan bir şey eklenmez. Özeti düzeltip dosyayı yenileyebilirsin.
 3. **3. Sekme - 5 Kanallı Ücretsiz İlan & Şirket Radarı:**
    - **LinkedIn (Canlı):** Türkçe ve İngilizce hedef rollerle doğrudan canlı ilan ve detay açıklaması çeker.
    - **Teknopark & Teknoloji Şirketleri:** Doğrudan İK başvurusu için İstanbul (Avrupa/Anadolu yakası öncelikli) teknoloji ve teknopark firmalarını listeler.
@@ -23,7 +24,9 @@
    - **Mülakat Hazırlığı:** Her şirket için adayın projelerine ve ilana özel 6 mülakat sorusu + STAR/XYZ cevap stratejisi + şirkete sorulacak 3 soru üretir.
 
 6. **4. Sekme - Başvurularım:** Başvurduğun her yer tek listede ve kilitli durur. Formdan ya da ilan sitesinden başvurduklarını "Başvurdum" ile işaretlersin; Gmail taslağından gönderdiklerin ve gelen yanıtlar mail ayarı varsa kendiliğinden işlenir. Otomatik onaylar yanıt sayılmaz.
-7. **Başvuru Sayfası (`/basvuru`):** Elle doğrulanmış yerleri uygunluk grubu, yaka ve uzaklığa göre sıralar. Her kartta gerekçe, risk, harita, düzenlenebilir mail ve eklenecek CV durur. Gönder ikinci onay ister; "Gmail'e taslak koy" CV ekli taslak bırakır. Tahmini adrese gönderim kapalıdır. Başvurulan yerler ayrı bölümde salt okunur durur; Gmail taslağından gönderilenler açılışta Gönderilenler klasöründen bulunup işlenir. Liste `opportunities.basvuru` alanından okunur, kişisel içerik yalnız `data/` içinde kalır.
+7. **Başvuru Sayfası (`/basvuru`):** "Başvuru sayfamı hazırla" düğmesi radardaki yerlere en uygun alan CV'sini ve mail metnini ekleyip buraya koyar. Yerleri uygunluk grubu, yaka ve biliniyorsa uzaklığa göre sıralar. Her kartta gerekçe, risk, harita, düzenlenebilir mail ve eklenecek CV durur. Gönder ikinci onay ister; "Gmail'e taslak koy" CV ekli taslak bırakır. Tahmini adrese gönderim kapalıdır. Başvurulan yerler ayrı bölümde salt okunur durur; Gmail taslağından gönderilenler açılışta Gönderilenler klasöründen bulunup işlenir. Liste `opportunities.basvuru` alanından okunur, kişisel içerik yalnız `data/` içinde kalır.
+
+8. **Başlangıç Rehberi (`/rehber`):** API anahtarı ve uygulama şifresinin ne olduğunu, nereden alınacağını hiç bilmeyen birine göre anlatır. Bilgiler aynı sayfada girilir ve hemen denenir.
 
 ---
 
@@ -50,16 +53,16 @@ chmod +x baslat.sh
 
 | Sağlayıcı | Ücret Durumu | Hız / Kalite | Resmi Anahtar Alma Sayfası | Önerilen Model |
 |---|---|---|---|---|
-| **Google Gemini** *(Önerilen)* | Ücretsiz katman var | Çok yüksek, Türkçe çok iyi | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-2.5-flash` |
-| **Groq** | Ücretsiz katman var | Çok hızlı | [console.groq.com/keys](https://console.groq.com/keys) | `llama-3.3-70b-versatile` |
+| **Google Gemini** *(Önerilen)* | Ücretsiz katman var | Çok yüksek, Türkçe çok iyi | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-3.8-flash` |
+| **Groq** | Ücretsiz katman var | Çok hızlı | [console.groq.com/keys](https://console.groq.com/keys) | `openai/gpt-oss-120b` |
 | **Ollama** | %100 Ücretsiz, internetsiz | Kendi bilgisayarında çalışır | [ollama.com/download](https://ollama.com/download) | `llama3.2` |
-| **OpenAI** | Ücretli (kredi gerekir) | Çok yüksek | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `gpt-4o-mini` |
+| **OpenAI** | Ücretli (kredi gerekir) | Çok yüksek | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `gpt-6-luna` |
 
 ### 1. Google Gemini API Anahtarı Alma (Ücretsiz, 1 Dakika)
 1. [Google AI Studio API Key sayfasına](https://aistudio.google.com/apikey) tıkla ve Google hesabınla giriş yap.
 2. **"Create API key"** (API anahtarı oluştur) düğmesine bas.
-3. Oluşan `AIza...` ile başlayan anahtarı kopyala.
-4. Staj Radarı uygulamasında **1. Özgeçmiş (CV) Yükle** (veya **5. Gönderim & Paylaşım**) sekmesindeki **Yapay Zeka Sağlayıcısı** menüsünden **Google Gemini API** seç, anahtarı yapıştır ve **Kaydet**'e bas.
+3. Oluşan anahtarı kopyala.
+4. Staj Radarı uygulamasında **1. Özgeçmiş (CV) Yükle** (veya **6. Gönderim & Paylaşım**) sekmesindeki **Yapay Zeka Sağlayıcısı** menüsünden **Google Gemini API** seç, anahtarı yapıştır ve **Kaydet**'e bas.
 
 ### 2. Groq API Anahtarı Alma (Ücretsiz, Çok Hızlı)
 1. [Groq Console Keys sayfasına](https://console.groq.com/keys) tıkla ve ücretsiz hesapla giriş yap.
@@ -86,13 +89,19 @@ chmod +x baslat.sh
 Kendi Gmail hesabından doğrudan göndermek ve gelen kutusundan yanıtları takip etmek istersen:
 1. Google Hesabım > Güvenlik altından **2 Adımlı Doğrulama**'yı aç.
 2. [Google Uygulama Şifreleri](https://myaccount.google.com/apppasswords) sayfasına git ve `"Staj Radarı"` adıyla 16 haneli şifre oluştur.
-3. Uygulamada **5. Gönderim & Paylaşım** sekmesine e-posta adresini ve bu 16 haneli uygulama şifresini girip **Kendime Test E-Postası Gönder** ile doğrula.
+3. Uygulamada **6. Gönderim & Paylaşım** sekmesine e-posta adresini ve bu 16 haneli uygulama şifresini girip **Kendime Test E-Postası Gönder** ile doğrula.
+
+Hotmail ve Outlook adresleri bu yolla bağlanmaz, Microsoft uygulama şifresini kabul etmiyor. Yandex ve iCloud adreslerinde sunucu bilgisi kendiliğinden seçilir.
 
 ---
 
 ## Gizlilik ve Arkadaşlarına Paylaşma
 
-- Tüm kişisel bilgilerin, CV dosyaların, başvuru veritabanın ve anahtarların **yalnızca kendi bilgisayarındaki `data/` klasöründe** saklanır; hiçbir üçüncü parti sunucuya gönderilmez.
+- Tüm kişisel bilgilerin, CV dosyaların, başvuru veritabanın ve anahtarların **yalnızca kendi bilgisayarındaki `data/` klasöründe** saklanır. Projenin kendi sunucusu yoktur, geliştiriciye hiçbir bilgi gelmez.
+- Yapay zeka bağlarsan CV metni ve ilan bilgisi yalnız seçtiğin sağlayıcıya gider. Gitmeden önce ad, telefon, e-posta, TC kimlik numarası ve LinkedIn/GitHub bağlantıları metinden çıkarılır; 2. sekmede adını yazıp kaydetmeden hiçbir metin gönderilmez. Bilgiler yazılışından tanınır, alışılmadık yazılmış bir numara kaçabilir. Doğum tarihi, açık adres, sağlık bilgisi ve referans kişilerin adları çıkarılmaz, varsa yüklemeden önce sil. Google, ücretsiz Gemini kullanımında gönderilen metinleri ürün geliştirmede kullanır ([koşullar](https://ai.google.dev/gemini-api/terms)). Hiçbir metin çıkmasın istersen yapay zekayı kapalı tut ya da Ollama kullan.
+- Başvuru maili senin hesabından, yalnız onayladığın adrese gider. İlan taramasında sitelere arama kelimesi, şehir ve şirket adı gönderilir.
+- Anahtar ve uygulama şifresi `data/` içinde şifrelenmeden durur; klasörü başkasına kopyalama, temiz zip kullan.
+- Uygulama yalnız kendi sayfasından gelen isteği kabul eder, tarayıcıda açık başka bir site onu kullanamaz.
 - Kullandıktan sonra klasörü arkadaşına göndermek istersen **`ARKADASA_GONDER_ZIP.bat`** dosyasına çift tıkla (veya 6. sekmeden **Temiz Zip İndir**'e bas). Senin CV, profil ve şifre dosyaların otomatik dışarıda bırakılarak tertemiz bir paylaşım zipi üretilir.
 
 ## Testleri Çalıştırma

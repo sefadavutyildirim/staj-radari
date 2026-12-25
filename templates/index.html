@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
   <div class="app-shell">
@@ -18,9 +18,11 @@
       </div>
 
       <nav class="nav">
+        <a class="nav-btn" href="/rehber">Başlangıç rehberi</a>
         <button class="nav-btn active" data-tab="cv-upload">1. Özgeçmiş (CV) Yükle</button>
         <button class="nav-btn" data-tab="profile">2. Profil &amp; AI Önerileri</button>
         <button class="nav-btn" data-tab="radar">3. İlan &amp; Şirket Radarı</button>
+        <a class="nav-btn nav-alt" href="/basvuru">Başvuru sayfası</a>
         <button class="nav-btn" data-tab="applications">4. Başvurularım</button>
         <button class="nav-btn" data-tab="dashboard">5. Özet &amp; 7 Günlük Sprint</button>
         <button class="nav-btn" data-tab="settings">6. Gönderim &amp; Paylaşım</button>
@@ -49,7 +51,7 @@
         <div class="two-col">
           <div class="card">
             <h3>Mevcut CV Dosyanı Yükle</h3>
-            <p class="muted small">Desteklenen biçimler: <strong>PDF, Word (.docx), TXT, MD</strong>. Dosya yalnızca senin bilgisayarında işlenir.</p>
+            <p class="muted small">Desteklenen biçimler: <strong>PDF, Word (.docx), TXT, MD</strong>. Dosyan bilgisayarında kalır. Yapay zeka bağlarsan yalnız metni gider; adın, telefonun ve mail adresin önce çıkarılır. <a href="/rehber">Bilgilerin nereye gidiyor?</a></p>
 
             <label class="dropzone" id="cvDropzone" for="cvFileInput">
               <div class="dropzone-icon">📄</div>
@@ -111,6 +113,7 @@
                 <a class="btn btn-sm btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Anahtarı</a>
                 <a class="btn btn-sm btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndir (Offline)</a>
               </div>
+              <p class="small" style="margin:8px 0 0"><a href="/rehber#adim-ai"><strong>Adım adım anlatım</strong></a></p>
               <p class="small" style="margin:8px 0 0">Google/Groq hesabınla giriş yap &rarr; <em>Create API Key</em>'e tıkla &rarr; anahtarı yukarı yapıştırıp Kaydet'e bas.</p>
             </div>
           </div>
@@ -156,6 +159,22 @@
           <p class="small muted mt-8">İpucu: İstersen bu tek genel CV'yi kullan, istersen <strong>3. İlan &amp; Şirket Radarı</strong> sekmesinde her farklı şirket için tek tıkla <em>Pozisyona Özel CV Üret</em>.</p>
         </div>
 
+        <!-- ALANA GÖRE AYRI CV'LER -->
+        <div class="card mb-16 form-stack" id="alanCvCard">
+          <div>
+            <h3 style="margin:0">Alanlarına göre ayrı CV'ler</h3>
+            <p class="small muted" style="margin:2px 0 0">Her alan için, o alana uyan proje ve araçların başa geldiği ayrı bir CV çıkar. CV'nde olmayan bir şey eklenmez.</p>
+          </div>
+          <label>Alanlar (virgülle ayır, en çok 5)
+            <input type="text" id="alanInput" placeholder="Örn: Veri Analizi, Yazılım, İş Analizi">
+          </label>
+          <div class="row-gap wrap">
+            <button type="button" class="btn btn-primary" id="btnAlanCv">CV'leri hazırla</button>
+            <span class="small muted" id="alanCvStatus" role="status"></span>
+          </div>
+          <div id="alanCvList" class="repeat-list"></div>
+        </div>
+
         <!-- YAPAY ZEKAYA ÖZEL FİKİRLER VE KURALLAR KUTUSU -->
         <div class="card mb-16 form-stack">
           <div class="row-between wrap">
@@ -180,7 +199,7 @@
           </div>
 
           <div class="form-grid">
-            <label>Ad Soyad *<input type="text" name="full_name" required placeholder="Örn: Ahmet Yılmaz"></label>
+            <label>Ad Soyad *<input type="text" name="full_name" required placeholder="Örn: Ahmet Yılmaz"><span class="small muted">Kendin yazıp kaydet. Yapay zekaya giden metinden bu ad çıkarılır.</span></label>
             <label>E-Posta Adresin *<input type="email" name="email" placeholder="ornek@gmail.com"></label>
             <label>Telefon<input type="text" name="phone" placeholder="05XX XXX XX XX"></label>
             <label>LinkedIn Linki<input type="url" name="linkedin" placeholder="https://linkedin.com/in/..."></label>
@@ -313,7 +332,10 @@
             <h1>3. İlan &amp; Şirket Radarı</h1>
             <p class="muted">Ücretsiz canlı tarama yap, ilanı açan şirketin İK / info e-postasını çıkar, pozisyona özel CV üret ve başvurunu yönet.</p>
           </div>
-          <button class="btn btn-secondary" id="btnBatchEmails">E-Postası Eksik Şirketleri Tara</button>
+          <div class="head-actions">
+            <button class="btn btn-secondary" id="btnBatchEmails">E-Postası Eksik Şirketleri Tara</button>
+            <button class="btn btn-primary" id="btnBasvuruHazirla">Başvuru sayfamı hazırla</button>
+          </div>
         </header>
 
         <div class="two-col">
@@ -508,7 +530,8 @@
               <strong>Gmail için Uygulama Şifresi nasıl alınır?</strong><br>
               1. Google Hesabım &gt; Güvenlik &gt; 2 Adımlı Doğrulama'yı aç.<br>
               2. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener"><strong>Uygulama Şifreleri sayfasını aç</strong></a> ve "Staj Radarı" adıyla 16 haneli şifre oluştur.<br>
-              3. Normal Gmail şifreni değil, bu 16 haneli şifreyi aşağıya gir. Şifren yalnız kendi bilgisayarında saklanır.
+              3. Normal Gmail şifreni değil, bu 16 haneli şifreyi aşağıya gir. Şifren yalnız kendi bilgisayarında saklanır.<br>
+              <a href="/rehber#adim-mail"><strong>Hiç bilmeyenler için adım adım anlatım</strong></a>
             </div>
 
             <div class="form-grid">
@@ -676,6 +699,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
