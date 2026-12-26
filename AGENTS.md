@@ -13,6 +13,8 @@ Bu klasör sıfır kullanıcı bilgisiyle dağıtılmak üzere tasarlanmıştır
 - Gizlilik sözlerini (`templates/tanitim.html`, "Bilgilerin nereye gidiyor?") değiştiren her kod değişikliğinde o sayfayı ve README'yi de güncelle.
 - Menü ve sayfa adresleri yalnız `app.py` içindeki `SAYFALAR` listesinden çıkar; her sayfa `templates/temel.html`i genişletir.
 - Şirkete mail yalnız Başvur sayfasından (`static/basvuru.js`), kullanıcı "Evet, şimdi gönder" deyince gider. Sunucu `onay` bilgisi olmayan gönderme isteğini reddeder; bu korumayı kaldırma, başka gönderme yolu ekleme.
+- İlandan, arama sonucundan ya da kullanıcının yapıştırdığı bağlantıdan gelen adres yalnız `src/ag.py` içindeki `sayfa_al` ile açılır; `requests.get` ile açma. Mail kutusuna yalnız `mailer._kutuyu_ac` ile bağlan (sunucunun kimliğini doğrular).
+- Güvenlik kuralının sınaması `tests/test_guvenlik.py` içindedir. Programa yeni bir kök dosya ya da klasör eklersen `scripts/paketle.py` listesine de yaz, yoksa temiz zip'e girmez.
 
 ## Kullanıcıya yardım ederken
 - `data/` klasörünü ve `.env` dosyasını açma, listeleme, içeriğini sohbete yazma. İçlerinde CV, başvuru listesi, anahtar ve mail şifresi var.

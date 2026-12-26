@@ -13,6 +13,7 @@ from .ai_helper import ai_is_configured, generate_json
 from .config import load_profile, save_profile
 from .cv_engine import _build_summary, alan_slug, generate_cv_files
 from .db import basvuruldu_mu, get_opportunity, list_opportunities, update_opportunity
+from .email_finder import sirketin_adresi_mi
 from .job_finder import ISTANBUL_ANADOLU, ISTANBUL_AVRUPA, _expand_role_terms, _normalize_tr
 from .mailer import draft_application_email, is_guessed_email
 
@@ -235,6 +236,8 @@ def listeyi_hazirla(opp_id: int | None = None) -> dict[str, Any]:
             dikkat.append("Mail adresi tahmini, şirketin sitesinde görülmedi. Doğru adresi bulup yazmadan gönderilmez.")
         elif not o["selected_email"]:
             dikkat.append("Mail adresi bulunamadı.")
+        elif o["website"] and not sirketin_adresi_mi(o["selected_email"], o["website"]):
+            dikkat.append(f"Mail adresi ({o['selected_email']}) şirketin kendi sitesindeki adla bitmiyor. Doğru yer olduğundan emin ol.")
         if genel_yeni:
             dikkat.append("Genel CV'n bilgilerinden şimdi hazırlandı, göndermeden önce açıp oku.")
         onceki = o["basvuru"].get("cv")

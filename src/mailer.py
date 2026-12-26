@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from . import config
 from .ai_helper import ai_is_configured, generate_text
-from .config import MICROSOFT_ALANLARI, load_settings, mail_alani
+from .config import EN_COK_GUNLUK_MAIL, MICROSOFT_ALANLARI, load_settings, mail_alani
 from .db import count_sent_today, get_opportunity, has_sent_to_email, list_applications, list_opportunities, log_send, update_opportunity
 from .yanit import SONUCLAR, mail_metni, sade, yeni_kisim, yorumla
 
@@ -217,13 +217,15 @@ def generate_interview_prep(profile: dict[str, Any], opportunity: dict[str, Any]
             + "Tam 6 soru ve 3 şirket sorusu üret. Kısa, pratik Türkçe yaz."
         )
         ai_res = generate_json(prompt)
-        if ai_res and isinstance(ai_res.get("questions"), list) and ai_res["questions"]:
+        sorular = [s for s in ai_res["questions"] if isinstance(s, dict) and s.get("q")] if ai_res and isinstance(ai_res.get("questions"), list) else []
+        if ai_res and sorular:
+            sorulacak = ai_res.get("ask_them")
             return {
                 "company": company,
                 "title": title,
                 "ai_powered": True,
-                "questions": ai_res["questions"][:6],
-                "ask_them": (ai_res.get("ask_them") or [])[:3],
+                "questions": sorular[:6],
+                "ask_them": [str(s) for s in sorulacak[:3]] if isinstance(sorulacak, list) else [],
             }
 
     proj_name = projects[0]["name"] if projects else "yaptığın en güçlü proje"
@@ -491,17 +493,24 @@ def mail_hatasi(exc: Exception, user: str = "") -> str:
     return f"Mail gönderilemedi: {exc}"
 
 
-def send_test_email(to_email: str = "") -> dict[str, Any]:
-    """Kullanıcının SMTP ayarlarını doğrulamak için kendi hesabına test e-postası gönderir."""
+def tek_adres_mi(adres: str) -> bool:
+    """Virgülle dizilmiş ya da adla süslenmiş adres günlük sınırı ve çift gönderim korumasını atlar; yalnız tek yalın adres geçer."""
+    return bool(re.fullmatch(r"[^\s,;:<>()\[\]\"\\@]+@[^\s,;:<>()\[\]\"\\@]+\.[^\s,;:<>()\[\]\"\\@.]+", adres or ""))
+
+
+def send_test_email() -> dict[str, Any]:
+    """Kullanıcının SMTP ayarlarını doğrulamak için kendi hesabına test e-postası gönderir. Başka adrese gönderemez."""
     cfg = load_settings(mask_secrets=False)
     user = (cfg.get("smtp_user") or "").strip()
     password = (cfg.get("smtp_password") or "").strip()
     host = (cfg.get("smtp_host") or "smtp.gmail.com").strip()
     port = int(cfg.get("smtp_port") or 587)
-    target = (to_email or user).strip()
+    target = user
 
     if not user or not password:
         return {"ok": False, "message": "Önce Ayarlar ekranından e-posta adresini ve Uygulama Şifreni kaydetmelisin."}
+    if not tek_adres_mi(target):
+        return {"ok": False, "message": "Mail adresin eksik ya da hatalı yazılmış."}
 
     msg = EmailMessage()
     msg["From"] = user
@@ -527,7 +536,6 @@ def send_opportunity_email(
     body: str,
     attachment_path: str = "",
     is_followup: bool = False,
-    force_resend: bool = False,
 ) -> dict[str, Any]:
     """Belirli bir başvuruyu kullanıcının SMTP hesabıyla ekli PDF CV ile gönderir."""
     cfg = load_settings(mask_secrets=False)
@@ -535,15 +543,17 @@ def send_opportunity_email(
     password = (cfg.get("smtp_password") or "").strip()
     host = (cfg.get("smtp_host") or "smtp.gmail.com").strip()
     port = int(cfg.get("smtp_port") or 587)
-    daily_limit = int(cfg.get("daily_email_limit") or 25)
+    daily_limit = min(int(cfg.get("daily_email_limit") or 25), EN_COK_GUNLUK_MAIL)
 
     if not user or not password:
         return {
             "ok": False,
             "message": "Doğrudan gönderim için e-posta ayarların eksik. \"Bağlantılar ve ayarlar\" sayfasından ekle ya da kartın altındaki \"Kendi mail programımdan göndereceğim\" bölümünü kullan.",
         }
-    if not to_email or "@" not in to_email:
-        return {"ok": False, "message": "Geçerli bir alıcı e-posta adresi bulunamadı."}
+    if not tek_adres_mi(to_email):
+        return {"ok": False, "message": "Alıcı kutusunda tek bir mail adresi olmalı (ornek@sirket.com gibi)."}
+    if not attachment_path or not Path(attachment_path).is_file():
+        return {"ok": False, "message": "Eklenecek CV dosyası bulunamadı, mail gönderilmedi."}
 
     if is_guessed_email(opportunity, to_email):
         return {
@@ -558,7 +568,7 @@ def send_opportunity_email(
             "message": f"Günlük spam koruması sınırına ({daily_limit} e-posta) ulaşıldı. Yarın devam edebilir veya taslak kullanabilirsin.",
         }
 
-    if not is_followup and not force_resend and has_sent_to_email(to_email):
+    if not is_followup and has_sent_to_email(to_email):
         return {
             "ok": False,
             "message": f"{to_email} adresine daha önce başvuru gönderilmiş. Çift gönderimi önlemek için durduruldu.",
@@ -652,13 +662,16 @@ def _duz(metin: str) -> str:
     return metin.encode("utf-8", "replace").decode("utf-8")
 
 
+EN_COK_BASLIK_BAYT = 16_000  # olağan başlık birkaç KB'tır; şişirilmiş başlığı çözmek dakikalar sürebilir
+
+
 def _basliklar(mail: imaplib.IMAP4, tarih: str, alanlar: str) -> list[tuple[bytes, str, EmailMessage]]:
     """Açık klasörde o tarihten sonraki maillerin (sıra no, kutuya geliş zamanı, başlık) listesi."""
     nolar = mail.search(None, "SINCE", tarih)[1][0].split()
     out = []
     for i in range(0, len(nolar), 200):
         for parca in mail.fetch(b",".join(nolar[i : i + 200]), f"(INTERNALDATE BODY.PEEK[HEADER.FIELDS ({alanlar})])")[1]:
-            if isinstance(parca, tuple):
+            if isinstance(parca, tuple) and len(parca[1]) <= EN_COK_BASLIK_BAYT:
                 gelis = imaplib.Internaldate2tuple(parca[0])
                 out.append((parca[0].split()[0], time.strftime("%Y-%m-%dT%H:%M:%S", gelis) if gelis else "", email.message_from_bytes(parca[1], policy=email.policy.default)))
     return out

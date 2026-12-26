@@ -10,6 +10,8 @@ from urllib.parse import quote_plus, urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
+from .ag import COZUCU, sayfa_al
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -842,9 +844,9 @@ def fetch_manual_url_info(url: str, company_name: str = "", title: str = "") -> 
             if not any(s in domain for s in ("linkedin.com", "kariyer.net", "indeed.com", "youthall.com", "toptalent.co", "glassdoor", "eleman.net", "yenibiris.com", "techcareer.net")):
                 website = f"{parsed.scheme}://{parsed.netloc}"
             try:
-                resp = requests.get(url, headers=HEADERS, timeout=12)
+                resp = sayfa_al(url, HEADERS, 12)
                 if resp.status_code == 200:
-                    soup = BeautifulSoup(resp.text, "html.parser")
+                    soup = BeautifulSoup(resp.text, COZUCU)
                     if not page_title and soup.title:
                         page_title = soup.title.get_text(" ", strip=True)[:120]
                     meta_desc = soup.find("meta", attrs={"name": "description"})

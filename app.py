@@ -16,7 +16,7 @@ from flask import Flask, jsonify, redirect, render_template, request, send_file,
 
 from scripts.paketle import create_clean_share_zip
 from src import config
-from src.ai_helper import ad_kesin_mi, ai_gonderebilir, ai_is_configured, dene_ai
+from src.ai_helper import ad_kesin_mi, ai_gonderebilir, ai_is_configured, dene_ai, ollama_adresi
 from src.alan_cv import alan_cv_duzelt, alan_cvleri_uret, alana_gore_profil, listeyi_hazirla, onerilen_alanlar
 from src.config import (
     ensure_dirs,
@@ -87,7 +87,24 @@ def _yalniz_bu_bilgisayar():
     kaynak = request.headers.get("Origin")
     if urlsplit(f"//{request.host}").hostname not in ("127.0.0.1", "localhost") or (kaynak and urlsplit(kaynak).netloc != request.host):
         return jsonify({"ok": False, "message": "Bu uygulama yalnız kendi bilgisayarından ve kendi sayfasından kullanılabilir."}), 403
+    # Başka sitedeki resim, çerçeve ya da form Origin göndermeyebilir; tarayıcı nereden geldiğini burada söyler.
+    # Bağlantıya tıklayıp sayfayı açmak serbest, veri okuyan ve değiştiren adresler değil.
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and (request.method != "GET" or request.path.startswith(("/api/", "/files/"))):
+        return jsonify({"ok": False, "message": "Bu istek başka bir siteden geldi, yapılmadı."}), 403
     return None
+
+
+@app.after_request
+def _guvenlik_basliklari(response):
+    # Başka site bu sayfaları görünmez çerçevede açıp kullanıcıya "Gönder"e bastıramasın
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'" if request.path.startswith("/files/") else (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+    return response
 
 
 @app.after_request
@@ -104,7 +121,7 @@ def _safe_file_inside(base: Path, filename: str) -> Path | None:
     target = (base / Path(filename).name).resolve()
     try:
         target.relative_to(base.resolve())
-        return target if target.exists() else None
+        return target if target.is_file() else None
     except ValueError:
         return None
 
@@ -261,7 +278,10 @@ def api_mailbox_draft(opp_id: int):
     subject = (payload.get("subject") or opp.get("draft_subject") or "").strip()
     body = (payload.get("body") or opp.get("draft_body") or "").strip()
     to_email = (payload.get("to_email") or "").strip()
-    result = save_mailbox_draft(to_email, subject, body, _resolve_cv_attachment(load_profile(), opp, "auto"))
+    attachment, hata = _gonderilecek_cv(opp, payload)
+    if hata:
+        return jsonify({"ok": False, "message": hata}), 409
+    result = save_mailbox_draft(to_email, subject, body, attachment)
     if result["ok"]:
         fields = {"draft_subject": subject, "draft_body": body}
         if opp["status"] == "yeni":
@@ -322,6 +342,7 @@ def api_save_profile():
             payload["work_days"] = int(payload["work_days"])
         except (TypeError, ValueError):
             payload["work_days"] = 20
+    payload.pop("ad_onayli", None)  # yalnız kaydedilen addan hesaplanır
     if "full_name" in payload:
         payload["ad_onayli"] = len(str(payload["full_name"] or "").split()) >= 2
     payload["completed"] = bool(payload.get("full_name") and (payload.get("department") or payload.get("target_roles")))
@@ -830,6 +851,17 @@ def api_batch_find_emails():
 # ----------------- TASLAK, GÖNDERİM VE TAKİP -----------------
 
 
+def _gonderilecek_cv(opp: dict[str, Any], payload: dict[str, Any]) -> tuple[str, str]:
+    """(dosya yolu, hata). Ekranda hangi CV göründüyse o eklenir; dosya yoksa sessizce başkası konmaz."""
+    secilen = payload.get("cv")
+    if not secilen:
+        return _resolve_cv_attachment(load_profile(), opp, payload.get("cv_choice", "auto")), ""
+    yol = _safe_file_inside(config.CV_DIR, str(secilen))
+    if not yol or yol.suffix.lower() != ".pdf":
+        return "", "Seçtiğin CV dosyası artık yok. Sayfayı yenileyip CV'yi yeniden seç."
+    return str(yol), ""
+
+
 def _resolve_cv_attachment(profile: dict[str, Any], opp: dict[str, Any], cv_choice: str) -> str:
     if cv_choice == "custom" and opp.get("custom_cv_path"):
         p = config.CV_DIR / Path(opp["custom_cv_path"]).name
@@ -930,8 +962,16 @@ def api_interview_prep(opp_id: int):
     return jsonify({"ok": True, "prep": prep})
 
 
+_gonderim_sirasi = threading.Lock()
+
+
 @app.post("/api/opportunities/<int:opp_id>/send")
 def api_send_opportunity(opp_id: int):
+    with _gonderim_sirasi:  # iki sekmeden aynı anda basılırsa ikinci istek kaydın kilitlendiğini görsün
+        return _gonder(opp_id)
+
+
+def _gonder(opp_id: int):
     opp = get_opportunity(opp_id)
     if not opp:
         return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
@@ -944,19 +984,19 @@ def api_send_opportunity(opp_id: int):
     subject = (payload.get("subject") or opp.get("draft_subject") or "").strip()
     body = (payload.get("body") or opp.get("draft_body") or "").strip()
     is_followup = bool(payload.get("is_followup"))
-    force_resend = bool(payload.get("force_resend"))
     if is_followup and not basvuruldu_mu(opp):
         return jsonify({"ok": False, "message": "Hatırlatma yalnız başvurduğun yere gönderilir."}), 400
-    if not is_followup and not force_resend and (kilit := _basvuru_kilidi(opp)):
+    if not is_followup and (kilit := _basvuru_kilidi(opp)):
         return kilit
-    cv_choice = payload.get("cv_choice", "auto")
+    attachment, hata = _gonderilecek_cv(opp, payload)
+    if hata:
+        return jsonify({"ok": False, "message": hata}), 409
 
     if not subject or not body:
         draft = draft_application_email(profile, opp, is_followup=is_followup)
         subject = subject or draft["subject"]
         body = body or draft["body"]
 
-    attachment = _resolve_cv_attachment(profile, opp, cv_choice)
     result = send_opportunity_email(
         opportunity=opp,
         to_email=to_email,
@@ -964,8 +1004,9 @@ def api_send_opportunity(opp_id: int):
         body=body,
         attachment_path=attachment,
         is_followup=is_followup,
-        force_resend=force_resend,
     )
+    if result["ok"] and not is_followup:
+        update_opportunity(opp_id, {"custom_cv_path": Path(attachment).name})  # Başvurularım'da giden CV görünsün
     updated = get_opportunity(opp_id)
     return jsonify({**result, "opportunity": updated})
 
@@ -1070,9 +1111,12 @@ def api_export_csv():
             "Notlar",
         ]
     )
+    # İlan başlığını başkaları yazar; = + - @ ile başlayan hücreyi Excel formül sanıp çalıştırmasın
+    duz = lambda v: f"'{v}" if isinstance(v, str) and v.lstrip()[:1] in ("=", "+", "-", "@") else v
     for o in items:
         writer.writerow(
-            [
+            duz(v)
+            for v in [
                 o["id"],
                 o["company_name"],
                 o["title"],
@@ -1104,6 +1148,11 @@ def api_export_csv():
 @app.post("/api/settings")
 def api_save_settings():
     payload = request.get_json(silent=True) or {}
+    if payload.get("ollama_url"):
+        try:
+            payload["ollama_url"] = ollama_adresi(str(payload["ollama_url"]))
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
     saved = save_settings(payload)
     return jsonify({"ok": True, "settings": saved, "message": "Ayarlar kaydedildi."})
 
@@ -1123,9 +1172,7 @@ def api_ai_models():
 
 @app.post("/api/settings/test-email")
 def api_test_email():
-    payload = request.get_json(silent=True) or {}
-    res = send_test_email(payload.get("to_email", ""))
-    return jsonify(res)
+    return jsonify(send_test_email())
 
 
 @app.get("/api/share/clean-zip")
@@ -1139,8 +1186,11 @@ def api_reset_data():
     """Tüm kişisel profil, CV, taslak ve başvuru verilerini yerelden temizler."""
     if config.DATA_DIR.exists():
         shutil.rmtree(config.DATA_DIR, ignore_errors=True)
+    kalan = [p.name for p in config.DATA_DIR.rglob("*") if p.is_file()]
     ensure_dirs()
     init_db()
+    if kalan:
+        return jsonify({"ok": False, "message": f"Bazı dosyalar silinemedi: {', '.join(kalan[:5])}. Başka bir programda açıksa kapatıp yeniden dene."})
     return jsonify({"ok": True, "message": "Tüm kişisel veriler temizlendi. Sistem sıfır durumuna döndü."})
 
 

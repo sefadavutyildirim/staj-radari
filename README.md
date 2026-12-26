@@ -116,7 +116,11 @@ Hotmail ve Outlook adresleri bu yolla bağlanmaz, Microsoft uygulama şifresini 
 - Mail kutun bağlıysa program gelen maillerin göndereni ve başlığına bilgisayarında bakar, yalnız başvurduğun şirketten geleni açıp `data/` içine kaydeder. Mail metni yapay zekaya gitmez.
 - Başvuru maili senin hesabından, yalnız onayladığın adrese gider. İlan taramasında sitelere arama kelimesi, şehir ve şirket adı gönderilir.
 - Anahtar ve uygulama şifresi `data/` içinde şifrelenmeden durur; klasörü başkasına kopyalama, temiz zip kullan.
-- Uygulama yalnız kendi sayfasından gelen isteği kabul eder, tarayıcıda açık başka bir site onu kullanamaz.
+- Uygulama yalnız kendi sayfasından gelen isteği kabul eder, tarayıcıda açık başka bir site onu kullanamaz ve kendi içinde açamaz.
+- Mail sunucusuna bağlanırken sunucunun kimliği doğrulanır; doğrulanamazsa şifre gönderilmez.
+- Bir mail tek alıcıya, ekranda gördüğün CV ile gider. Günlük sınır en fazla 60'tır.
+- İlan ve şirket bağlantıları açılırken ev ya da okul ağındaki adresler açılmaz.
+- Yeni sürümü indirdiğinde paketler açılışta kendiliğinden yenilenir.
 - Kullandıktan sonra klasörü arkadaşına göndermek istersen **`ARKADASA_GONDER_ZIP.bat`** dosyasına çift tıkla (veya "Bağlantılar ve ayarlar" sayfasında **Temiz zip indir**'e bas). Senin CV, profil ve şifre dosyaların otomatik dışarıda bırakılarak tertemiz bir paylaşım zipi üretilir.
 
 ## Testleri Çalıştırma

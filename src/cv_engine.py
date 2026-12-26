@@ -4,6 +4,8 @@ from __future__ import annotations
 import html
 import os
 import re
+import zipfile
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -24,19 +26,32 @@ def alan_slug(alan: str) -> str:
     return "_".join(w.capitalize() for w in _slugify(alan).split("-") if w)[:40] or "Alan"
 
 
+EN_COK_CV_SAYFA = 30
+EN_COK_CV_HARF = 200_000
+EN_COK_WORD_BAYT = 60 * 1024 * 1024  # Word dosyası sıkıştırılmış pakettir; açılınca belleği dolduracak dosya okunmaz
+EN_COK_WORD_YAZI = 4 * 1024 * 1024
+
+
 def extract_text_from_file(file_path: Path) -> str:
-    """PDF, DOCX, TXT veya MD dosyasından metin çıkarır."""
+    """PDF, DOCX, TXT veya MD dosyasından metin çıkarır; olağan dışı büyük dosyanın yalnız başını okur ya da reddeder."""
+    return _dosya_metni(file_path)[:EN_COK_CV_HARF]
+
+
+def _dosya_metni(file_path: Path) -> str:
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
 
         reader = PdfReader(str(file_path))
-        parts = [(page.extract_text() or "") for page in reader.pages]
+        parts = [(page.extract_text() or "") for page in islice(reader.pages, EN_COK_CV_SAYFA)]
         return "\n".join(parts).strip()
 
     if suffix == ".docx":
         import docx
 
+        with zipfile.ZipFile(file_path) as paket:
+            if sum(d.file_size for d in paket.infolist()) > EN_COK_WORD_BAYT or any(d.file_size > EN_COK_WORD_YAZI for d in paket.infolist() if d.filename.endswith((".xml", ".rels"))):
+                raise ValueError("Word dosyası olağan dışı büyük. PDF olarak kaydedip onu yükle.")
         doc = docx.Document(str(file_path))
         lines = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
         for table in doc.tables:
@@ -264,6 +279,28 @@ def _heuristic_parse_cv(cv_text: str) -> dict[str, Any]:
     return data
 
 
+_AI_METIN = {"email", "phone", "linkedin", "github", "portfolio", "university", "department", "grade", "gpa", "internship_type", "term", "city", "summary"}
+_AI_LISTE = {"target_roles", "skills", "languages", "certificates"}
+_AI_KAYIT = {"projects": ("name", "tech", "desc"), "experience": ("role", "org", "desc")}
+
+
+def _ai_profili(gelen: dict[str, Any]) -> dict[str, Any]:
+    """Yapay zekadan yalnız istenen alanlar, istenen türde alınır; beklenmedik cevap profili bozamaz, ayar değiştiremez."""
+    yazi = lambda v: str(v).strip() if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+    out: dict[str, Any] = {k: yazi(gelen.get(k)) for k in _AI_METIN}
+    for k in _AI_LISTE:
+        out[k] = [y for v in gelen[k] if (y := yazi(v))] if isinstance(gelen.get(k), list) else []
+    for k, alanlar in _AI_KAYIT.items():
+        kayitlar = [{a: yazi(v.get(a)) for a in alanlar} for v in gelen[k] if isinstance(v, dict)] if isinstance(gelen.get(k), list) else []
+        out[k] = [v for v in kayitlar if v[alanlar[0]]]
+    if isinstance(gelen.get("school_insurance"), bool):
+        out["school_insurance"] = gelen["school_insurance"]
+    gun = yazi(gelen.get("work_days"))
+    if gun.isdigit() and 1 <= int(gun) <= 300:
+        out["work_days"] = int(gun)
+    return {k: v for k, v in out.items() if v not in ("", [])}
+
+
 def extract_structured_profile_from_cv(cv_text: str) -> dict[str, Any]:
     """CV metninden hem tüm profil alanlarını hem de (AI aktifse) yapay zeka önerilerini çıkarır."""
     heuristic = _heuristic_parse_cv(cv_text)
@@ -301,11 +338,8 @@ def extract_structured_profile_from_cv(cv_text: str) -> dict[str, Any]:
         ai_result = generate_json(prompt, cv_metni=cv_text, site=heuristic.get("portfolio") or "")
         if ai_result and isinstance(ai_result.get("profile"), dict):
             ai_powered = True
-            ai_prof = ai_result["profile"]
             # AI'dan dolu gelen alanları temel ayrıştırmanın üstüne yaz
-            for k, v in ai_prof.items():
-                if v not in (None, "", []) and k != "full_name":
-                    heuristic[k] = v
+            heuristic.update(_ai_profili(ai_result["profile"]))
             raw_sugs = ai_result.get("suggestions")
             if isinstance(raw_sugs, list):
                 for idx, s in enumerate(raw_sugs[:6], start=1):
@@ -668,8 +702,8 @@ def apply_approved_suggestions(profile: dict[str, Any], approved_ids: list[str])
             continue
         if pfield == "summary" and isinstance(pval, str):
             updated["summary"] = pval.strip()
-        elif pfield in ("skills", "target_roles", "languages"):
-            items = [x.strip() for x in pval.split(",") if x.strip()] if isinstance(pval, str) else [str(x).strip() for x in pval if str(x).strip()]
+        elif pfield in ("skills", "target_roles", "languages") and isinstance(pval, (str, list)):
+            items = [x.strip() for x in pval.split(",") if x.strip()] if isinstance(pval, str) else [x.strip() for x in pval if isinstance(x, str) and x.strip()]
             existing = list(updated.get(pfield) or [])
             for item in items:
                 if item.lower() not in [e.lower() for e in existing]:
@@ -865,7 +899,8 @@ def generate_cv_files(
     name_slug = "_".join(w.capitalize() for w in _slugify(full_name).split("-") if w) or "Aday"
     if opportunity:
         comp_slug = "_".join(w.capitalize() for w in _slugify(opportunity.get("company_name", "Sirket")).split("-") if w)[:24] or "Sirket"
-        base_name = f"{name_slug}_{comp_slug}_CV"
+        no = f"_{opportunity['id']}" if opportunity.get("id") else ""  # aynı şirketin iki ilanı birbirinin CV'sini ezmesin
+        base_name = f"{name_slug}_{comp_slug}{no}_CV"
     elif alan:
         base_name = f"{name_slug}_CV_Staj_{alan_slug(alan['alan'])}"
     else:

@@ -7,3 +7,9 @@ fpdf2==2.8.9
 dnspython==2.9.2; python_version >= "3.11"
 dnspython==2.8.0; python_version < "3.11"
 python-dotenv==1.2.4
+# Yukaridakilerin kullandiklari; eski kurulumda da yenilensin diye yazili
+certifi==2026.11.20
+urllib3==2.8.1
+lxml==6.2.1
+Werkzeug==3.1.9
+Jinja2==3.1.6

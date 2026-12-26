@@ -3,6 +3,7 @@ Anahtar girilmemişse None döner ve sistem dahili Türkçe kural/şablon motoru
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import unicodedata
@@ -58,7 +59,6 @@ def fetch_available_models(
     # Kayıtlı anahtar yalnız kendi sağlayıcısına gider, başka şirkete gönderilmez
     kayitli = (cfg.get("ai_api_key") or "").strip() if cfg.get("ai_provider") == prov else ""
     key = (api_key or "").strip() or kayitli
-    base_ollama = (ollama_url or cfg.get("ollama_url") or "http://127.0.0.1:11434").rstrip("/")
     curated = [dict(m) for m in CURATED_MODELS[prov]]
     curated_ids = {m["id"]: m for m in curated}
 
@@ -70,6 +70,7 @@ def fetch_available_models(
                 "https://generativelanguage.googleapis.com/v1beta/models",
                 headers={"x-goog-api-key": key},
                 timeout=8,
+                allow_redirects=False,  # anahtar başka adrese taşınmasın
             )
             if r.status_code == 200:
                 live_ok = True
@@ -81,7 +82,7 @@ def fetch_available_models(
 
         elif prov in ("groq", "openai") and key:
             url = "https://api.groq.com/openai/v1/models" if prov == "groq" else "https://api.openai.com/v1/models"
-            r = requests.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=8)
+            r = requests.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=8, allow_redirects=False)
             if r.status_code == 200:
                 live_ok = True
                 for m in (r.json().get("data") or []):
@@ -94,7 +95,7 @@ def fetch_available_models(
                     live_ids.append(mid)
 
         elif prov == "ollama":
-            r = requests.get(f"{base_ollama}/api/tags", timeout=4)
+            r = requests.get(f"{ollama_adresi(ollama_url or cfg.get('ollama_url') or '')}/api/tags", timeout=4, allow_redirects=False)
             if r.status_code == 200:
                 live_ok = True
                 for m in (r.json().get("models") or []):
@@ -145,13 +146,14 @@ _ESLER = ("iıİI", "sşSŞ", "gğGĞ", "uüUÜûÛ", "oöOÖ", "cçCÇ", "aâA�
 _BAGLANTI_SITELERI = r"linkedin\.com/(?:in|pub)|(?:github|gitlab|dribbble|kaggle|medium|instagram|facebook|twitter|x|youtube)\.com|behance\.net|t\.me|wa\.me"
 _GIZLI_DESENLER = (
     ("EPOSTA", re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")),
+    ("EPOSTA", re.compile(r"[\w.%+-]{1,64}\s?[\[(]\s?(?:at|@)\s?[\])]\s?[\w-]+(?:\.[\w-]+)+", re.I)),
     ("BAGLANTI", re.compile(rf"(?<![\w.-])(?:https?://)?(?:[\w-]+\.)?(?:{_BAGLANTI_SITELERI})/[^\s,;|)<>\"']+", re.I)),
     ("BAGLANTI", re.compile(r"(?<![\w.-])(?:https?://)?[\w-]+\.(?:github|gitlab)\.io[^\s,;|)<>\"']*", re.I)),
     ("BAGLANTI", re.compile(r"(?<![\w.])/in/[\w%-]+", re.I)),
-    ("TELEFON", re.compile(r"(?<!\d)(?:\+?90|0)?[\s.(-]{0,2}[2-5]\d{2}[\s).-]{0,2}\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)")),
+    ("TELEFON", re.compile(r"(?<!\d)(?:\+?90|0)?[\s./_(\u2010-\u2015-]{0,2}[2-5]\d{2}[\s)./_\u2010-\u2015-]{0,2}\d{3}[\s./_\u2010-\u2015-]?\d{2}[\s./_\u2010-\u2015-]?\d{2}(?!\d)")),
     # Yurt dışı ve alışılmadık gruplanmış numaralar; tarih (01.09.2026) ve ondalık sayı (0.85) telefon sayılmaz
     ("TELEFON", re.compile(r"(?<![\w.,/-])(?!\d{2}[./-]\d{2}[./-]\d{2})(?!0[.,]\d)(?:\+\d{1,3}|0)(?:[ \u00a0().-]{0,2}\d){8,13}(?!\d)")),
-    ("KIMLIK", re.compile(r"(?<!\d)[1-9](?:[ \u00a0]?\d){10}(?!\d)")),
+    ("KIMLIK", re.compile(r"(?<!\d)[1-9](?:[ \u00a0-]?\d){10}(?!\d)")),
 )
 # "LinkedIn: kullanici" gibi yalnız kullanıcı adı yazılmış satırlar
 _HESAP = re.compile(
@@ -302,9 +304,14 @@ def kisisel_gizle(metin: str, adlar: Iterable[str] = (), diger: Iterable[str] = 
                 metin = re.sub(rf"(?<!\w){desen}(?!\w)", lambda m: koy("AD_SOYAD", m.group(0)), metin)
         # Adın geçtiği kullanıcı adı ve site adresleri (isilkilic.dev, @isil_kilic)
         uzun = [_duz(k) for k in kelimeler if len(k) >= 4]
+        # Kısa adlar tek tek aranmaz (ali, can her yerde geçer) ama bitişik yazılmışı kişiyi gösterir (alican.dev)
+        sade = [re.sub(r"[^a-z0-9]", "", _duz(k)) for k in (kelimeler[0], kelimeler[-1])] if len(kelimeler) >= 2 else ["", ""]
+        bitisik = [b for b in ("".join(sade), "".join(reversed(sade))) if len(b) >= 5]
 
         def hesap(m: re.Match[str]) -> str:
             d = _duz(m.group(0))
+            if any(b in re.sub(r"[^a-z0-9]", "", d) for b in bitisik):
+                return koy("KISISEL", m.group(0))
             gecen = sum(k in d for k in uzun)
             return koy("KISISEL", m.group(0)) if gecen >= 2 or (gecen and re.search(r"[./@_\d-]", d.strip(".:-/"))) else m.group(0)
 
@@ -324,6 +331,20 @@ def _yerel_mi(cfg: dict[str, Any]) -> bool:
     if (cfg.get("ai_provider") or "").strip().lower() != "ollama":
         return False
     return urlsplit(cfg.get("ollama_url") or "http://127.0.0.1:11434").hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def ollama_adresi(adres: str) -> str:
+    """Adresi düzeltip döner. Şifresiz http yalnız bu bilgisayar ya da ev ağı içinse kabul edilir, yoksa ValueError."""
+    adres = (adres or "http://127.0.0.1:11434").strip().rstrip("/")
+    p = urlsplit(adres)
+    host = p.hostname or ""
+    try:
+        yakin = not ipaddress.ip_address(host).is_global
+    except ValueError:
+        yakin = "." not in host or host.endswith((".local", ".lan", ".home"))
+    if not host or p.scheme not in ("http", "https") or (p.scheme == "http" and not yakin):
+        raise ValueError("Ollama adresi http://127.0.0.1:11434 gibi olmalı. İnternetteki bir sunucu için adres https:// ile başlamalı, yoksa metin yolda okunabilir.")
+    return adres
 
 
 def _gizlenecekler(cv_metni: str = "", site: str = "") -> tuple[list[str], list[str]]:
@@ -366,6 +387,7 @@ def _cagir(cfg: dict[str, Any], model: str, prompt: str, system_prompt: str, tim
                 "generationConfig": {"temperature": 0.4},
             },
             timeout=timeout,
+            allow_redirects=False,
         )
         resp.raise_for_status()
         candidates = resp.json().get("candidates") or []
@@ -374,11 +396,12 @@ def _cagir(cfg: dict[str, Any], model: str, prompt: str, system_prompt: str, tim
 
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}]
     if provider == "ollama":
-        base = (cfg.get("ollama_url") or "http://127.0.0.1:11434").rstrip("/")
-        resp = requests.post(f"{base}/api/chat", json={"model": model, "stream": False, "messages": messages}, timeout=timeout)
+        resp = requests.post(f"{ollama_adresi(cfg.get('ollama_url') or '')}/api/chat", json={"model": model, "stream": False, "messages": messages}, timeout=timeout, allow_redirects=False)
         resp.raise_for_status()
         return (resp.json().get("message", {}).get("content") or "").strip()
 
+    if provider not in ("groq", "openai"):
+        raise ValueError(f"Bilinmeyen yapay zeka: {provider}")
     govde: dict[str, Any] = {"model": model, "messages": messages}
     if provider == "groq":
         govde["temperature"] = 0.4  # OpenAI'nin yeni modelleri bu ayarı her zaman kabul etmiyor
@@ -387,6 +410,7 @@ def _cagir(cfg: dict[str, Any], model: str, prompt: str, system_prompt: str, tim
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json=govde,
         timeout=timeout,
+        allow_redirects=False,
     )
     resp.raise_for_status()
     choices = resp.json().get("choices") or []

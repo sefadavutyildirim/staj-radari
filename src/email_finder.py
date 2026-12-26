@@ -9,6 +9,8 @@ import dns.resolver
 import requests
 from bs4 import BeautifulSoup
 
+from .ag import COZUCU, sayfa_al
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -64,7 +66,8 @@ IGNORED_EMAIL_PARTS = (
     "abuse@",
 )
 
-EMAIL_REGEX = re.compile(r"\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,10}\b")
+# Uzunluk sınırları ve baştaki koşul: kötü niyetli sayfadaki uzun bir harf dizisi aramayı dakikalarca oyalamasın
+EMAIL_REGEX = re.compile(r"(?<![a-zA-Z0-9._%+\-])[a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,10}\b")
 
 
 def check_mx_record(domain: str) -> bool:
@@ -79,9 +82,27 @@ def check_mx_record(domain: str) -> bool:
         return False
 
 
+def _alan_adi(adres_ya_da_site: str) -> str:
+    yer = urlparse(adres_ya_da_site).netloc if "//" in adres_ya_da_site else adres_ya_da_site.rpartition("@")[2]
+    return yer.lower().split(":")[0].strip(".").removeprefix("www.")
+
+
+def _kardes_alan(alan: str) -> str:
+    """firma.com ile firma.com.tr çoğu zaman aynı şirkettir; öteki uzantılar (firma.xyz) sayılmaz."""
+    m = re.fullmatch(r"(?:.+\.)?([^.]+)\.(?:com|net|org)(?:\.tr)?", alan)
+    return m.group(1) if m else alan
+
+
+def sirketin_adresi_mi(email_addr: str, site: str) -> bool:
+    """Adres şirketin kendi alan adında mı? Sayfaya başkasının bıraktığı adres (yorum, reklam) böyle ayırt edilir."""
+    dom, alan = _alan_adi(email_addr), _alan_adi(site)
+    return bool(dom and alan) and (dom == alan or dom.endswith("." + alan) or alan.endswith("." + dom) or _kardes_alan(dom) == _kardes_alan(alan))
+
+
 def _email_priority(email_addr: str, site_domain: str) -> tuple[int, str]:
-    local, _, dom = email_addr.lower().partition("@")
-    same_domain_bonus = 15 if (site_domain and (dom == site_domain or dom.endswith("." + site_domain))) else 0
+    local = email_addr.lower().partition("@")[0]
+    # Şirketin kendi adresi, sayfadaki yabancı adresten her zaman önce gelir
+    same_domain_bonus = 100 if sirketin_adresi_mi(email_addr, site_domain) else 0
 
     if any(k in local for k in ("staj", "intern", "campus", "talent", "genc", "genç")):
         return 100 + same_domain_bonus, "Staj / Yetenek"
@@ -163,7 +184,7 @@ def find_company_website(company_name: str, city: str = "İstanbul") -> str:
             for prefix in ("https://www.", "https://"):
                 try:
                     test_url = f"{prefix}{dom}"
-                    r = requests.get(test_url, headers=HEADERS, timeout=5, allow_redirects=True)
+                    r = sayfa_al(test_url, HEADERS, 5)
                     if r.status_code < 400:
                         p = urlparse(r.url)
                         return f"{p.scheme}://{p.netloc}"
@@ -175,7 +196,7 @@ def find_company_website(company_name: str, city: str = "İstanbul") -> str:
 def _extract_emails_from_html(html_text: str) -> set[str]:
     found: set[str] = set()
     # Metindeki olası [at] / (at) gizlemelerini de hafifçe temizle
-    normalized = re.sub(r"\s*[\[\(]\s*at\s*[\]\)]\s*", "@", html_text, flags=re.I)
+    normalized = re.sub(r"\s{0,5}[\[\(]\s{0,5}at\s{0,5}[\]\)]\s{0,5}", "@", html_text, flags=re.I)
     for m in EMAIL_REGEX.findall(normalized):
         clean = m.strip(".,;:()<>[]\"'").lower()
         if _is_valid_email(clean):
@@ -220,15 +241,15 @@ def discover_company_emails(
 
     # 1. Ana sayfayı çek ve iletişim / kariyer linklerini topla
     try:
-        resp = requests.get(website, headers=HEADERS, timeout=8, allow_redirects=True)
+        resp = sayfa_al(website, HEADERS, 8)
         if resp.status_code == 200:
             visited.add(website)
-            soup = BeautifulSoup(resp.text, "html.parser")
+            soup = BeautifulSoup(resp.text, COZUCU)
             for a in soup.select("a[href]"):
                 href = (a.get("href") or "").strip()
                 if href.lower().startswith("mailto:"):
                     addr = href[7:].split("?")[0].strip().lower()
-                    if _is_valid_email(addr) and addr not in discovered:
+                    if EMAIL_REGEX.fullmatch(addr) and _is_valid_email(addr) and addr not in discovered:
                         prio, label = _email_priority(addr, site_domain)
                         discovered[addr] = {
                             "email": addr,
@@ -271,7 +292,7 @@ def discover_company_emails(
             continue
         visited.add(url)
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=6, allow_redirects=True)
+            resp = sayfa_al(url, HEADERS, 6)
             if resp.status_code != 200:
                 continue
             for addr in _extract_emails_from_html(resp.text):

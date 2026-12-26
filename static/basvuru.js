@@ -24,7 +24,8 @@ const hatirlatilir = (o) => o.basvuru_yolu === "mail" && o.draft_body && ["gonde
 const gitti = (o) => !["yeni", "taslak"].includes(o.status) && (o.status !== "red" || !!o.sent_at);
 const km = (o) => (o.basvuru.km == null ? "Uzaklık bilinmiyor" : `yaklaşık ${String(o.basvuru.km).replace(".", ",")} km`);
 // Yalnız web adresi bağlantı olur; ilandan gelen başka türden adres tıklanamaz
-const dis = (href, metin) => ["http:", "https:"].includes(new URL(href, location.href).protocol) ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, metin) : null;
+const webAdresi = (href) => { try { return ["http:", "https:"].includes(new URL(href, location.href).protocol); } catch { return false; } };
+const dis = (href, metin) => webAdresi(href) ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, metin) : null;
 
 async function istek(yol, veri, yontem = "POST") {
   try {
@@ -90,7 +91,7 @@ function yazma(o, hatirlatma = null) {
   const dil = el("select", {}, el("option", { value: "tr" }, "Türkçe"), el("option", { value: "en" }, "İngilizce"));
   if (/^(hi|hello|dear)\b/i.test(metin.value.trim())) dil.value = "en";
   const secenek = [...new Set([o.custom_cv_path, ...cvler].filter(Boolean))];
-  const cv = el("select", { disabled: !!hatirlatma }, ...secenek.map((c) => el("option", { value: c, selected: c === o.custom_cv_path }, cvAdi(c))));
+  const cv = el("select", { disabled: !!hatirlatma }, ...secenek.map((c) => el("option", { value: c, selected: c === (o.custom_cv_path || genelCv) }, cvAdi(c))));
   if (!secenek.length) cv.append(el("option", { value: "" }, "Genel CV gönderirken hazırlanır"));
   const bak = dis("", "CV'yi aç");
   const cvBag = () => { bak.href = "/files/cv/" + encodeURIComponent(cv.value); bak.hidden = !cv.value; };
@@ -101,7 +102,7 @@ function yazma(o, hatirlatma = null) {
   const taslak = el("button", { class: "btn btn-outline", type: "button", hidden: !!hatirlatma || !gonderebilir }, "Mail kutuma taslak koy");
   const yaz = el("button", { class: "btn btn-outline", type: "button", hidden: !yapayZeka }, "Maili yapay zeka yazsın");
   const gmail = dis("https://mail.google.com/", "Gmail'de aç"), outlook = dis("https://outlook.live.com/", "Outlook'ta aç");
-  const veri = () => ({ ...ek, to_email: kime.value.trim(), subject: konu.value.trim(), body: metin.value.trim() });
+  const veri = () => ({ ...ek, to_email: kime.value.trim(), subject: konu.value.trim(), body: metin.value.trim(), cv: cv.value });
   const denetle = () => {
     gonder.disabled = !gonderebilir || !kime.value.includes("@") || !konu.value.trim() || !metin.value.trim();
     const [a, k, m] = [kime, konu, metin].map((e) => encodeURIComponent(e.value.trim()));

@@ -90,6 +90,9 @@ DEFAULT_PROFILE: dict[str, Any] = {
 }
 
 
+AI_SAGLAYICILAR = ("none", "gemini", "groq", "openai", "ollama")
+EN_COK_GUNLUK_MAIL = 60
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "ai_provider": os.environ.get("AI_PROVIDER", "none"),
     "ai_api_key": os.environ.get("AI_API_KEY", ""),
@@ -182,6 +185,8 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
         if key in ("ai_api_key", "smtp_password") and value == "":
             # Boş bırakıldıysa kayıtlı şifreyi koru (clear_secrets açık değilse)
             continue
+        if key == "ai_provider" and value not in AI_SAGLAYICILAR:
+            continue
         if key in ("smtp_port", "imap_port", "daily_email_limit", "min_delay_sec", "max_delay_sec", "followup_days"):
             try:
                 current[key] = int(value)
@@ -189,6 +194,7 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
                 pass
         elif key in DEFAULT_SETTINGS:
             current[key] = value
+    current["daily_email_limit"] = min(max(current["daily_email_limit"], 1), EN_COK_GUNLUK_MAIL)
     # Bilinen adreste sunucuyu kullanıcı yazmasın; elle girilmiş özel sunucuya dokunma
     sunucu = MAIL_SUNUCULARI.get(mail_alani(current["smtp_user"])) if data.get("smtp_user") else None
     if sunucu and (not data.get("smtp_host") or data["smtp_host"] in {s[0] for s in MAIL_SUNUCULARI.values()}):
