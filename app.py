@@ -97,10 +97,12 @@ def _yalniz_bu_bilgisayar():
 @app.after_request
 def _guvenlik_basliklari(response):
     # Başka site bu sayfaları görünmez çerçevede açıp kullanıcıya "Gönder"e bastıramasın
-    response.headers["X-Frame-Options"] = "DENY"
+    # (yalnız CV'nin PDF'i, programın kendi önizlemesinde açılabilir)
+    onizleme = request.path.startswith("/files/cv/") and response.mimetype == "application/pdf"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if onizleme else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
-    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'" if request.path.startswith("/files/") else (
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'self'" if onizleme else "frame-ancestors 'none'" if request.path.startswith("/files/") else (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )

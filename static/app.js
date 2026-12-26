@@ -437,12 +437,15 @@ function renderCvCenter() {
   const masterBox = document.getElementById("masterCvBox");
   if (p.master_cv_pdf) {
     masterBox.innerHTML = `
-      <a class="btn btn-secondary btn-sm" href="/files/cv/${esc(p.master_cv_pdf)}?download=1">PDF İndir</a>
-      ${p.master_cv_docx ? `<a class="btn btn-outline btn-sm" href="/files/cv/${esc(p.master_cv_docx)}?download=1">Word (.docx) İndir</a>` : ""}
-      ${p.master_cv_html ? `<a class="btn btn-outline btn-sm" href="/files/cv/${esc(p.master_cv_html)}" target="_blank">Önizle</a>` : ""}
+      <button type="button" class="btn btn-secondary btn-sm" id="btnCvOnizle" aria-controls="cvOnizleme" aria-expanded="false">CV'yi önizle</button>
+      <a class="btn btn-outline btn-sm" href="/files/cv/${encodeURIComponent(p.master_cv_pdf)}?download=1">PDF indir</a>
+      ${p.master_cv_docx ? `<a class="btn btn-outline btn-sm" href="/files/cv/${encodeURIComponent(p.master_cv_docx)}?download=1">Word indir</a>` : ""}
     `;
+    document.getElementById("btnCvOnizle").addEventListener("click", () => cvOnizle(document.getElementById("cvOnizleme").hidden));
+    cvOnizle(!document.getElementById("cvOnizleme").hidden); // açıksa yeni CV'yi göstersin
   } else {
     masterBox.innerHTML = `<span class="small muted">Genel CV henüz çıkarılmadı.</span>`;
+    document.getElementById("cvOnizleme").hidden = true;
   }
 
   document.getElementById("cvScoreBadge").textContent = audit.has_cv ? `${audit.score} / 100` : "CV bekleniyor";
@@ -482,6 +485,7 @@ document.getElementById("btnApplySuggestions").addEventListener("click", async (
   state.profile = res.profile;
   state.cvAudit = res.cv_audit;
   fillProfileForm();
+  document.getElementById("cvOnizleme").hidden = false;
   renderCvCenter();
   showToast(res.message, "success");
 });
@@ -506,11 +510,30 @@ document.getElementById("btnRefreshAiSug").addEventListener("click", async (ev) 
   }
 });
 
+// Genel CV'nin PDF'ini sayfanın içinde gösterir
+function cvOnizle(ac) {
+  const kutu = document.getElementById("cvOnizleme");
+  const dugme = document.getElementById("btnCvOnizle");
+  kutu.hidden = !ac;
+  dugme.textContent = ac ? "Önizlemeyi kapat" : "CV'yi önizle";
+  dugme.setAttribute("aria-expanded", String(ac));
+  if (!ac) return kutu.replaceChildren();
+  // Dosya adı hep aynı; saat eklenmezse tarayıcı eski CV'yi gösterebilir
+  const adres = `/files/cv/${encodeURIComponent(state.profile.master_cv_pdf)}?t=${Date.now()}`;
+  kutu.innerHTML = `
+    <div class="row-between wrap">
+      <span class="small muted">${navigator.pdfViewerEnabled === false ? "Tarayıcın PDF'i sayfa içinde gösteremiyor, yeni sekmede aç." : "İndirince eline geçecek dosyanın aynısı."}</span>
+      <a class="small" href="${adres}" target="_blank" rel="noopener">Yeni sekmede aç</a>
+    </div>
+    ${navigator.pdfViewerEnabled === false ? "" : `<iframe src="${adres}#navpanes=0&view=FitH" title="Genel CV önizlemesi"></iframe>`}`;
+}
+
 document.getElementById("btnGenMasterCv").addEventListener("click", async () => {
   await saveProfileFromForm();
   const res = await api("/api/cv/generate-master", { method: "POST" });
   if (!res.ok) return showToast(res.message, "error");
   state.profile = res.profile;
+  document.getElementById("cvOnizleme").hidden = false;
   renderCvCenter();
   showToast(res.message, "success");
 });
@@ -522,8 +545,8 @@ function renderAlanCvs(items) {
     .map(
       (k, i) => `
       <div class="repeat-row alan-cv" data-i="${i}">
-        <div class="row-between wrap">
-          <strong>${esc(k.alan)}</strong>
+        <div class="alan-cv-bas row-between wrap">
+          <h3>${esc(k.alan)}</h3>
           <div class="row-gap wrap">
             <a class="btn btn-sm btn-secondary" href="/files/cv/${esc(k.pdf)}" target="_blank" rel="noopener">PDF'i aç</a>
             <a class="btn btn-sm btn-outline" href="/files/cv/${esc(k.docx)}?download=1">Word indir</a>

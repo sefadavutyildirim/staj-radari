@@ -24,6 +24,13 @@ class IstekTest(Temel):
             self.assertEqual(r.headers["X-Frame-Options"], "DENY")
             self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
             self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
+        # CV'nin PDF'i yalnız programın kendi önizlemesinde açılır; aynı klasördeki başka dosya açılmaz
+        for ad, izin, kim in (("Elif_CV.pdf", "SAMEORIGIN", "'self'"), ("Elif_CV.html", "DENY", "'none'")):
+            (config.CV_DIR / ad).write_bytes(b"%PDF-1.4 deneme")
+            r = self.istemci.get("/files/cv/" + ad)
+            self.assertEqual(r.headers["X-Frame-Options"], izin)
+            self.assertEqual(r.headers["Content-Security-Policy"], "frame-ancestors " + kim)
+            r.close()
         for yer in ("cross-site", "same-site"):
             bas = {"Sec-Fetch-Site": yer}
             self.assertEqual(self.istemci.get("/api/share/clean-zip", headers=bas).status_code, 403)
