@@ -1,36 +1,24 @@
-<!doctype html>
-<html lang="tr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Staj başvuruları</title>
-<link rel="stylesheet" href="/static/basvuru.css">
-</head>
-<body>
-<header>
-  <div>
-    <h1>Staj başvuruları</h1>
-    <p id="ozet">Yükleniyor...</p>
-  </div>
-  <nav>
-    <button type="button" id="hazirla">Radardaki yeni yerleri ekle</button>
-    <a href="/">Ana ekran</a>
-    <a href="/#basvurularim">Bütün başvurularım</a>
-    <a href="/rehber">Rehber</a>
-  </nav>
-</header>
-<div class="suzgec" role="group" aria-label="Süzgeçler">
-  <input id="ara" type="search" placeholder="Şirket ya da ilçe ara" aria-label="Şirket ya da ilçe ara">
-  <select id="yaka" aria-label="Yaka"><option value="">Bütün İstanbul</option><option value="anadolu">Anadolu yakası</option><option value="avrupa">Avrupa yakası</option><option value="belirsiz">Konumu belirsiz</option></select>
-  <select id="alan" aria-label="Alan"><option value="">Bütün alanlar</option></select>
-  <select id="tur" aria-label="Başvuru türü"><option value="">İlan ve doğrudan</option><option value="ilan">Açık ilan var</option><option value="dogrudan">Doğrudan başvuru</option></select>
-  <select id="kanal" aria-label="Başvuru yolu"><option value="">Mail ve form</option><option value="mail">Mail atılabilir</option><option value="form">Siteden başvurulur</option></select>
-  <select id="durum" aria-label="Durum"><option value="">Bütün durumlar</option><option value="bekleyen">Başvurulmadı</option><option value="giden">Başvuruldu</option></select>
-  <select id="sirala" aria-label="Sıralama"><option value="uygun">Önce en uygun</option><option value="yakin">Önce en yakın</option></select>
-</div>
-<p id="mesaj" role="status"></p>
-<main id="liste"></main>
-<footer>Uzaklıklar kuş uçuşu ve semt düzeyinde yaklaşıktır. Uygunluk puanı bir değerlendirmedir, şirketin cevabını göstermez.</footer>
-<script src="/static/basvuru.js"></script>
-</body>
-</html>
+{% extends 'temel.html' %}
+{% block icerik %}
+      <header class="page-head">
+        <div>
+          <h1>Başvur</h1>
+          <p class="muted" id="ozet">Yükleniyor...</p>
+        </div>
+        <button type="button" class="btn btn-outline" id="hazirla">İlanlardaki yeni yerleri ekle</button>
+      </header>
+      <div id="hatirlatma"></div>
+      <div class="suzgec" role="group" aria-label="Süzgeçler">
+        <input id="ara" type="search" placeholder="Şirket ya da ilçe ara" aria-label="Şirket ya da ilçe ara">
+        <select id="yaka" aria-label="Yaka"><option value="">Bütün İstanbul</option><option value="anadolu">Anadolu yakası</option><option value="avrupa">Avrupa yakası</option><option value="belirsiz">Konumu belirsiz</option></select>
+        <select id="alan" aria-label="Alan"><option value="">Bütün alanlar</option></select>
+        <select id="tur" aria-label="Başvuru türü"><option value="">İlan ve doğrudan</option><option value="ilan">Açık ilan var</option><option value="dogrudan">Doğrudan başvuru</option></select>
+        <select id="kanal" aria-label="Başvuru yolu"><option value="">Mail ve form</option><option value="mail">Mail atılabilir</option><option value="form">Siteden başvurulur</option></select>
+        <select id="durum" aria-label="Durum"><option value="">Bütün durumlar</option><option value="bekleyen">Başvurulmadı</option><option value="giden">Başvuruldu</option></select>
+        <select id="sirala" aria-label="Sıralama"><option value="uygun">Önce en uygun</option><option value="yakin">Önce en yakın</option></select>
+      </div>
+      <p id="mesaj" role="status"></p>
+      <div id="liste" class="liste"></div>
+      <p class="dipnot">Uzaklıklar kuş uçuşu ve semt düzeyinde yaklaşıktır. Uygunluk puanı bir değerlendirmedir, şirketin cevabını göstermez.</p>
+{% endblock %}
+{% block betik %}<script src="/static/basvuru.js"></script>{% endblock %}

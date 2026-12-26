@@ -11,33 +11,22 @@ const state = {
   appSynced: false,
   openApps: new Set(),
   applyOpp: null,
-  activeStatusFilter: "basvurulmamis",
-  activeSourceFilter: "tumu",
-  modalOpp: null,
-  modalIsFollowup: false,
-  modalEmlFilename: "",
+  openIlan: new Set(),
+  gosterilen: 30,
   selectedFile: null,
 };
 
 const STATUS_LABELS = {
   yeni: "Yeni",
-  taslak: "Taslak Hazır",
+  taslak: "Mail hazır",
   gonderildi: "Gönderildi",
-  takip_gerekli: "Takip Gerekli (3+ gün)",
-  takip_gonderildi: "Takip Gönderildi",
-  yanit_geldi: "Yanıt Geldi",
+  takip_gerekli: "Hatırlatma zamanı",
+  takip_gonderildi: "Hatırlatma gitti",
+  yanit_geldi: "Yanıt geldi",
   mulakat: "Mülakat",
-  teklif: "Teklif Alındı",
+  teklif: "Kabul",
   red: "Olumsuz",
 };
-
-function showToast(msg, type = "info") {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.className = `toast ${type}`;
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.add("hidden"), Math.max(4500, String(msg).length * 60));
-}
 
 async function api(url, options = {}) {
   const opts = { headers: { "Content-Type": "application/json" }, ...options };
@@ -55,16 +44,41 @@ async function api(url, options = {}) {
   return data;
 }
 
-function switchTab(tabName) {
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
-  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
-  if (tabName === "radar") loadOpportunities();
-  if (tabName === "applications") openApplications();
+// Bu belgedeki bölümlerin her birinin kendi adresi var; menü bağlantısı sayfayı yeniden yüklemeden bölümü açar
+const BOLUMLER = ["ozet", "cv", "profil", "ilanlar", "basvurularim"];
+
+function switchTab(kod, adres = document.querySelector(`.nav [data-tab="${kod}"]`).getAttribute("href"), ekle = true) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    const acik = b.dataset.tab === kod;
+    b.classList.toggle("active", acik);
+    if (acik) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+    if (acik) document.title = `${b.textContent.trim()} - Staj Radarı`;
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${kod}`));
+  if (ekle) {
+    if (adres !== location.pathname + location.search) history.pushState(null, "", adres);
+    window.scrollTo(0, 0);
+  }
+  menuKapat();
+  if (kod === "ozet") ozetYenile();
+  if (kod === "ilanlar") loadOpportunities();
+  if (kod === "basvurularim") {
+    const durum = new URLSearchParams(location.search).get("durum");
+    if (durum) document.getElementById("appStatus").value = durum;
+    openApplications();
+  }
 }
 
-document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
-  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+const adrestekiBolum = () => [...document.querySelectorAll(".nav a")].find((a) => a.getAttribute("href") === location.pathname)?.dataset.tab || "ozet";
+
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[data-tab]");
+  if (!a || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !BOLUMLER.includes(a.dataset.tab)) return;
+  ev.preventDefault();
+  switchTab(a.dataset.tab, a.getAttribute("href"));
 });
+window.addEventListener("popstate", () => switchTab(adrestekiBolum(), "", false));
 
 function esc(str) {
   return String(str || "")
@@ -94,40 +108,67 @@ async function bootstrap() {
   renderDashboard();
   fillProfileForm();
   renderCvCenter();
-  fillSettingsForm();
   await loadAlanCvs();
-  await loadOpportunities();
 }
+
+// ----------------- ÖZET -----------------
+
+const HEDEF = 50;
 
 function renderDashboard() {
   const s = state.stats || {};
-  const p = state.profile || {};
-  const cfg = state.settings || {};
-
   document.getElementById("stTotal").textContent = s.total || 0;
-  document.getElementById("stWithEmail").textContent = s.with_email || 0;
-  document.getElementById("stDrafts").textContent = s.drafts || 0;
   document.getElementById("stSent").textContent = s.sent_total || 0;
   document.getElementById("stFollowup").textContent = s.followup_due || 0;
   document.getElementById("stReplies").textContent = s.replies || 0;
-
-  const target = 50;
-  const pct = Math.min(100, Math.round(((s.sent_total || 0) / target) * 100));
-  document.getElementById("sprintProgressFill").style.width = `${pct}%`;
-  document.getElementById("sprintProgressText").textContent = `${s.sent_total || 0} / ${target} başvuru hedefi (%${pct})`;
-
-  document.getElementById("sidebarProfileBadge").textContent = p.completed
-    ? `${p.full_name} (${p.department || p.grade})`
-    : "CV yüklemesi bekleniyor";
-
-  const aiOn = cfg.ai_provider && cfg.ai_provider !== "none" && (cfg.ai_provider === "ollama" || cfg.has_ai_api_key);
-  document.getElementById("sidebarAiBadge").textContent = aiOn
-    ? `Yapay Zeka: ${cfg.ai_provider.toUpperCase()} Aktif`
-    : "Motor: Dahili (Ücretsiz)";
-  document.getElementById("sidebarLimitInfo").textContent = `Bugün gönderilen: ${s.sent_today || 0} / ${cfg.daily_email_limit || 25}`;
+  document.getElementById("sprintProgressFill").style.width = `${Math.min(100, Math.round(((s.sent_total || 0) / HEDEF) * 100))}%`;
+  document.getElementById("sprintProgressText").textContent = `${s.sent_total || 0} / ${HEDEF} başvuru`;
 }
 
-// ----------------- 1. CV YÜKLEME & HIZLI AI -----------------
+// Kurulumdan görüşmeye kadar ilk eksik iş; sırası Tanıtım sayfasındaki adımlarla aynı
+function siradakiIs(d, s) {
+  if (!d.cv && d.cv_yuklendi) return ["Adını yazıp kaydet", "CV'n okundu. Adın mailin ve CV'nin üstünde duracağı için onu kendin yazıyorsun.", "Formu aç", "/profil"];
+  if (!d.cv) return ["CV'ni yükle", "Program bilgilerini okuyup forma yazar. Hazır CV'n yoksa formu elle doldurabilirsin.", "CV yükle", "/cv"];
+  if (!d.alan_cv && !d.genel_cv && !d.liste) return ["CV'lerini çıkar", "Başvuracağın alanları yaz, her biri için ayrı CV hazırlansın.", "Alanlarımı yaz", "/profil#alanlar"];
+  if (!s.total) return ["İlanları tara", "İlan siteleri ve teknopark şirketleri taranır, sana uygunluğuna göre sıralanır.", "İlanlara git", "/ilanlar"];
+  if (s.followup_due) return [`${s.followup_due} yere hatırlatma yaz`, "Yanıt gelmedi. Kısa bir hatırlatma maili yazmanın zamanı geldi.", "Listeyi aç", "/basvurularim?durum=takip_gerekli"];
+  if (d.bekleyen) return [`${d.bekleyen} yer başvurunu bekliyor`, "Mailleri ve CV'leri hazır. Oku, düzelt, gönder.", "Başvur sayfasını aç", "/basvuru"];
+  if (!d.liste) return ["Başvuru listeni hazırla", "Bulduğun yerlere uygun CV seçilir, mail metni yazılır.", "İlanlara git", "/ilanlar"];
+  return ["Yeni ilan ara", "Listendeki her yere başvurdun. Yeni ilanlar için yeniden tara.", "İlanlara git", "/ilanlar"];
+}
+
+function ozetSatiri(o, ek) {
+  return `<div class="ozet-satir"><div><strong>${esc(o.company_name)}</strong><span class="small muted">${esc(ek)}</span></div>`;
+}
+
+async function ozetYenile() {
+  const [d, veri, basvurular] = await Promise.all([durumAl(), api("/api/bootstrap"), api("/api/applications")]);
+  if (!d) return;
+  state.stats = veri.stats;
+  state.applications = basvurular.items || [];
+  renderDashboard();
+  document.getElementById("stBekleyen").textContent = d.bekleyen;
+  const s = state.stats;
+  document.getElementById("ozetSatiri").textContent = !s.total ? "Henüz yer bulunmadı. Aşağıdaki işten başla." : `${s.total} yer bulundu, ${s.sent_total} tanesine başvurdun, ${s.replies} yanıt geldi.`;
+  const [baslik, metin, dugme, adres] = siradakiIs(d, s);
+  document.getElementById("siradakiBaslik").textContent = baslik;
+  document.getElementById("siradakiMetin").textContent = metin;
+  const a = document.getElementById("siradakiDugme");
+  a.textContent = dugme;
+  a.href = adres;
+
+  const yanit = state.applications.filter((o) => YANITLI.includes(o.status));
+  const takip = state.applications.filter((o) => o.status === "takip_gerekli");
+  const cok = (l, durum) => (l.length > 5 ? `<a class="small" href="/basvurularim?durum=${durum}" data-tab="basvurularim">Hepsini gör (${l.length})</a>` : "");
+  document.getElementById("ozetYanit").innerHTML = yanit.length
+    ? yanit.slice(0, 5).map((o) => `${ozetSatiri(o, o.title)}<span class="badge ${o.status === "red" ? "" : "mx-ok"}">${STATUS_LABELS[o.status]}</span></div>`).join("") + cok(yanit, "yanit")
+    : `<p class="small muted">${d.mail ? "Henüz yanıt yok." : "Henüz yanıt yok. Mail adresini bağlarsan gelen yanıtlar buraya kendiliğinden düşer."}</p>`;
+  document.getElementById("ozetTakip").innerHTML = takip.length
+    ? takip.slice(0, 5).map((o) => `${ozetSatiri(o, appliedDate(o))}${hatirlatilir(o) ? `<a class="btn btn-sm btn-outline" href="/basvuru?hatirlat=${o.id}">Hatırlat</a>` : ""}</div>`).join("") + cok(takip, "takip_gerekli")
+    : `<p class="small muted">Şu an hatırlatma yazılacak yer yok.</p>`;
+}
+
+// ----------------- CV YÜKLE -----------------
 
 const dropzone = document.getElementById("cvDropzone");
 const fileInput = document.getElementById("cvFileInput");
@@ -136,7 +177,7 @@ function setChosenFile(file) {
   state.selectedFile = file || null;
   document.getElementById("dropzoneTitle").textContent = file
     ? `Seçilen dosya: ${file.name}`
-    : "CV dosyanı buraya sürükle bırak veya seçmek için tıkla";
+    : "CV dosyanı buraya sürükle ya da seçmek için tıkla";
 }
 
 fileInput.addEventListener("change", () => {
@@ -171,10 +212,9 @@ document.getElementById("btnUploadCv").addEventListener("click", async (ev) => {
     state.cvAudit = res.cv_audit;
     fillProfileForm();
     renderCvCenter();
-    renderDashboard();
-    showToast(res.message || "CV yüklendi ve tüm bilgiler 2. sekmeye aktarıldı.", "success");
-    // Otomatik olarak 2. sekmeye geç!
-    switchTab("profile");
+    durumAl();
+    showToast(res.message || "CV yüklendi, bilgilerin forma yazıldı.", "success");
+    switchTab("profil");
     if (!res.profile.ad_onayli) document.querySelector('#profileForm [name="full_name"]').focus();
   } catch (err) {
     showToast(err.message, "error");
@@ -184,87 +224,7 @@ document.getElementById("btnUploadCv").addEventListener("click", async (ev) => {
   }
 });
 
-async function loadModelsIntoSelect(selectId, hintId, provider, apiKey, currentModel = "") {
-  const sel = document.getElementById(selectId);
-  const hint = document.getElementById(hintId);
-  if (!sel) return;
-  if (!provider || provider === "none") {
-    sel.innerHTML = `<option value="">Dahili ücretsiz motor (model gerekmez)</option>`;
-    if (hint) hint.textContent = "";
-    return;
-  }
-  sel.innerHTML = `<option value="">Modeller yükleniyor...</option>`;
-  try {
-    const res = await api("/api/ai/models", {
-      method: "POST",
-      body: {
-        ai_provider: provider,
-        ai_api_key: apiKey || "",
-        ollama_url: (document.querySelector('#settingsForm [name="ollama_url"]')?.value || "http://127.0.0.1:11434").trim(),
-      },
-    });
-    const models = res.models || [];
-    if (!models.length) {
-      sel.innerHTML = `<option value="">Uygun model bulunamadı</option>`;
-      if (hint) hint.textContent = "";
-      return;
-    }
-    sel.innerHTML = models
-      .map((m) => `<option value="${esc(m.id)}">${esc(m.label || m.id)}</option>`)
-      .join("");
-    if (currentModel && models.some((m) => m.id === currentModel)) {
-      sel.value = currentModel;
-    } else {
-      const rec = models.find((m) => m.recommended) || models[0];
-      if (rec) sel.value = rec.id;
-    }
-    if (hint) {
-      hint.textContent = res.live ? "(Hesabından canlı doğrulandı)" : "(Bu iş için önerilen modeller)";
-    }
-  } catch (err) {
-    sel.innerHTML = `<option value="">Model listesi alınamadı</option>`;
-    if (hint) hint.textContent = "";
-  }
-}
-
-document.getElementById("quickAiProvider").addEventListener("change", () => {
-  loadModelsIntoSelect(
-    "quickAiModelSelect",
-    "quickModelHint",
-    document.getElementById("quickAiProvider").value,
-    document.getElementById("quickAiKey").value.trim()
-  );
-});
-document.getElementById("quickAiKey").addEventListener("change", () => {
-  const prov = document.getElementById("quickAiProvider").value;
-  if (prov && prov !== "none") {
-    loadModelsIntoSelect("quickAiModelSelect", "quickModelHint", prov, document.getElementById("quickAiKey").value.trim());
-  }
-});
-document.getElementById("btnQuickFetchModels").addEventListener("click", () => {
-  loadModelsIntoSelect(
-    "quickAiModelSelect",
-    "quickModelHint",
-    document.getElementById("quickAiProvider").value,
-    document.getElementById("quickAiKey").value.trim()
-  );
-});
-
-document.getElementById("btnQuickSaveAi").addEventListener("click", async () => {
-  const payload = {
-    ai_provider: document.getElementById("quickAiProvider").value,
-    ai_api_key: document.getElementById("quickAiKey").value.trim(),
-    ai_model: document.getElementById("quickAiModelSelect").value.trim(),
-  };
-  const res = await api("/api/settings", { method: "POST", body: payload });
-  state.settings = res.settings;
-  document.getElementById("quickAiKey").value = "";
-  fillSettingsForm();
-  renderDashboard();
-  showToast("Yapay zeka ve model ayarı kaydedildi.", "success");
-});
-
-// ----------------- 2. PROFİL & AI ÖNERİLERİ -----------------
+// ----------------- BİLGİLERİM VE CV'LERİM -----------------
 
 function addRepeatRow(containerId, values = {}, fields = []) {
   const wrap = document.getElementById(containerId);
@@ -438,12 +398,14 @@ async function saveProfileFromForm(ev) {
   const res = await api("/api/profile", { method: "POST", body: payload });
   state.profile = res.profile;
   state.cvAudit = res.cv_audit;
-  renderDashboard();
+  kirli.delete("profil");
+  durumAl();
   renderCvCenter();
-  showToast("Profil kaydedildi ve ilanlar yeniden puanlandı.", "success");
+  showToast("Bilgilerin kaydedildi, ilanlar yeniden puanlandı.", "success");
 }
 
 document.getElementById("profileForm").addEventListener("submit", saveProfileFromForm);
+document.getElementById("profileForm").addEventListener("input", () => kirli.add("profil"));
 document.getElementById("btnSaveProfileTop").addEventListener("click", saveProfileFromForm);
 document.getElementById("btnAddProject").addEventListener("click", () => addRepeatRow("projectsList", {}, PROJECT_FIELDS));
 document.getElementById("btnAddExp").addEventListener("click", () => addRepeatRow("expList", {}, EXP_FIELDS));
@@ -455,20 +417,20 @@ function renderCvCenter() {
   const infoEl = document.getElementById("uploadedCvInfo");
   if (p.has_existing_cv) {
     infoEl.classList.remove("hidden");
-    infoEl.innerHTML = `<strong>Yüklü CV:</strong> ${esc(p.existing_cv_filename)} (${audit.word_count || 0} kelime) · <a href="#" onclick="switchTab('profile');return false;">2. Sekmede İncele</a>`;
+    infoEl.innerHTML = `<strong>Yüklü CV:</strong> ${esc(p.existing_cv_filename)} (${audit.word_count || 0} kelime) · <a href="/profil" data-tab="profil">Bilgilerini gör</a>`;
   } else {
     infoEl.classList.add("hidden");
   }
 
   const modeBadge = document.getElementById("cvEngineModeBadge");
   if (audit.ai_powered) {
-    modeBadge.textContent = "Yapay Zeka Önerileri Aktif";
+    modeBadge.textContent = "Yapay zeka yazdı";
     modeBadge.className = "badge mx-ok";
   } else if (audit.ai_configured) {
-    modeBadge.textContent = "Yapay Zeka Hazır (Yenileyebilirsin)";
+    modeBadge.textContent = "Yapay zeka bağlı, yenileyebilirsin";
     modeBadge.className = "badge source";
   } else {
-    modeBadge.textContent = "Dahili Ücretsiz Denetçi";
+    modeBadge.textContent = "Hazır kurallarla";
     modeBadge.className = "badge";
   }
 
@@ -480,10 +442,10 @@ function renderCvCenter() {
       ${p.master_cv_html ? `<a class="btn btn-outline btn-sm" href="/files/cv/${esc(p.master_cv_html)}" target="_blank">Önizle</a>` : ""}
     `;
   } else {
-    masterBox.innerHTML = `<span class="small muted">Henüz güncel PDF / Word CV üretilmedi.</span>`;
+    masterBox.innerHTML = `<span class="small muted">Genel CV henüz çıkarılmadı.</span>`;
   }
 
-  document.getElementById("cvScoreBadge").textContent = audit.has_cv ? `${audit.score} / 100` : "CV Bekleniyor";
+  document.getElementById("cvScoreBadge").textContent = audit.has_cv ? `${audit.score} / 100` : "CV bekleniyor";
 
   const strengthsEl = document.getElementById("cvStrengths");
   strengthsEl.innerHTML = (audit.strengths || [])
@@ -493,7 +455,7 @@ function renderCvCenter() {
   const sugEl = document.getElementById("cvSuggestions");
   const sugs = audit.suggestions || [];
   if (!sugs.length) {
-    sugEl.innerHTML = `<div class="empty-note">Harika! Kritik bir eksik bulunmadı.</div>`;
+    sugEl.innerHTML = `<div class="empty-note">Önemli bir eksik bulunmadı.</div>`;
   } else {
     sugEl.innerHTML = sugs
       .map(
@@ -527,7 +489,7 @@ document.getElementById("btnApplySuggestions").addEventListener("click", async (
 document.getElementById("btnRefreshAiSug").addEventListener("click", async (ev) => {
   const btn = ev.currentTarget;
   btn.disabled = true;
-  btn.textContent = "Yapay Zeka İnceliyor...";
+  btn.textContent = "Yapay zeka inceliyor...";
   try {
     const res = await api("/api/cv/refresh-ai-suggestions", { method: "POST" });
     if (res.ok) {
@@ -540,7 +502,7 @@ document.getElementById("btnRefreshAiSug").addEventListener("click", async (ev) 
     }
   } finally {
     btn.disabled = false;
-    btn.textContent = "Yapay Zeka ile Önerileri Yenile";
+    btn.textContent = "Yapay zeka önerileri yenilesin";
   }
 });
 
@@ -616,23 +578,11 @@ document.getElementById("btnAlanCv").addEventListener("click", async (ev) => {
   }
 });
 
-document.getElementById("btnBasvuruHazirla").addEventListener("click", async (ev) => {
-  const btn = ev.currentTarget;
-  btn.disabled = true;
-  try {
-    const res = await api("/api/basvuru/hazirla", { method: "POST" });
-    if (res.ok) location.href = "/basvuru";
-    else showToast(res.message, "error");
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// ----------------- 3. İLAN & ŞİRKET RADARI -----------------
+// ----------------- İLANLAR -----------------
 
 const SOURCE_LABELS = {
   linkedin: "LinkedIn",
-  teknopark: "Teknopark (Doğrudan İK)",
+  teknopark: "Teknopark",
   youthall: "Youthall",
   techcareer: "Techcareer",
   "eleman.net": "Eleman.net",
@@ -641,124 +591,104 @@ const SOURCE_LABELS = {
   indeed: "Indeed",
   glassdoor: "Glassdoor",
   google: "Google Jobs",
-  manuel: "Manuel",
+  manuel: "Elle eklenen",
 };
+
+const ILAN_ADIM = 30;
 
 async function loadOpportunities() {
   const q = encodeURIComponent(document.getElementById("radarSearch").value.trim());
-  const st = encodeURIComponent(state.activeStatusFilter);
-  const src = encodeURIComponent(state.activeSourceFilter);
+  const st = encodeURIComponent(document.getElementById("ilanDurum").value);
+  const src = encodeURIComponent(document.getElementById("ilanKaynak").value);
   const res = await api(`/api/opportunities?status=${st}&source=${src}&search=${q}`);
   state.opportunities = res.items || [];
   state.stats = res.stats || state.stats;
-  state.sourceCounts = res.source_counts || {};
-  renderDashboard();
-  renderSourceFilterCounts();
+  renderKaynaklar(res.source_counts || {}, ["basvurulmamis", "tumu"].includes(document.getElementById("ilanDurum").value));
   renderOpportunities();
 }
 
-function renderSourceFilterCounts() {
-  const sc = state.sourceCounts || {};
-  const totalAll = Object.values(sc).reduce((a, b) => a + b, 0);
-  const baseLabels = {
-    tumu: "Tüm Kaynaklar",
-    linkedin: "LinkedIn",
-    teknopark: "Teknopark (Doğrudan İK)",
-    youthall: "Youthall",
-    techcareer: "Techcareer",
-    "eleman.net": "Eleman.net",
-    yenibiris: "Yenibiriş",
-    global: "Indeed / Global",
-    manuel: "Manuel",
-  };
-  document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((b) => {
-    const key = b.dataset.source;
-    const cnt = key === "tumu" ? totalAll : (sc[key] || 0);
-    b.textContent = cnt > 0 ? `${baseLabels[key] || key} (${cnt})` : (baseLabels[key] || key);
-  });
+// Yalnız kaydı olan kaynaklar seçilebilir
+function renderKaynaklar(sayilar, sayiGoster) {
+  const sec = document.getElementById("ilanKaynak");
+  const secili = sec.value;
+  const adlar = { ...SOURCE_LABELS, global: "Indeed ve uzaktan" };
+  const satirlar = Object.entries(sayilar).filter(([k, n]) => n || k === secili).sort((a, b) => b[1] - a[1]);
+  sec.innerHTML = `<option value="tumu">Bütün kaynaklar</option>` + satirlar.map(([k, n]) => `<option value="${esc(k)}">${esc(adlar[k] || k)}${sayiGoster ? ` (${n})` : ""}</option>`).join("");
+  sec.value = secili;
+  if (sec.selectedIndex < 0) sec.value = "tumu";
 }
 
 function renderOpportunities() {
   const list = document.getElementById("opportunitiesList");
   const items = state.opportunities;
-  if (!items.length) {
-    list.innerHTML = `<div class="card empty-note">Bu filtrede henüz kayıt yok. Yukarıdan ücretsiz canlı tarama başlat veya beğendiğin bir şirket/ilanı ekle.</div>`;
-    return;
-  }
-
-  list.innerHTML = items
-    .map((o) => {
-      const scoreCls = o.score >= 3.8 ? "score-high" : o.score >= 2.8 ? "score-mid" : "score-low";
-      const cardCls =
-        o.status === "takip_gerekli"
-          ? "followup-due"
-          : ["yanit_geldi", "mulakat", "teklif"].includes(o.status)
-          ? "replied"
-          : "";
-      const reasons = (o.score_reasons || []).map((r) => `<span class="badge">${esc(r)}</span>`).join("");
-      const foundEmails = o.found_emails || [];
-      const emailSummary = o.selected_email
-        ? `<strong>${esc(o.selected_email)}</strong>` +
-          (foundEmails.length > 1 ? ` <span class="muted">(+${foundEmails.length - 1} alternatif)</span>` : "")
-        : `<span class="muted">Henüz e-posta bulunmadı</span>`;
-
-      const applied = isApplied(o);
-      const statusOptions = [["yeni", "Yeni"], ["taslak", "Taslak Hazır"], ["red", "İlgilenmiyorum"]]
-        .map(([k, lbl]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${lbl}</option>`)
-        .join("");
-
-      const sourceLabel = SOURCE_LABELS[o.source] || o.source || "Kaynak";
-      const isDirectCompany = o.source === "teknopark" || (!o.url && o.website);
-      const listingLinkHtml = isDirectCompany
-        ? `<span class="badge guess">Doğrudan İK Başvurusu (Açık ilan değil)</span>`
-        : (o.url && /^https?:\/\//i.test(o.url)
-            ? ` · <a href="${safeUrl(o.url)}" target="_blank" rel="noopener"><strong>${esc(sourceLabel)} İlanını Aç</strong></a>`
-            : "");
-
-      return `
-      <article class="opp-card ${cardCls}">
-        <div class="opp-top">
-          <div>
-            <div class="opp-title">${esc(o.title)}</div>
-            <div class="opp-company">${esc(o.company_name)} ${o.location ? `<span class="muted">· ${esc(o.location)}</span>` : ""}</div>
-          </div>
-          <div class="badge-row">
-            <span class="badge ${scoreCls}">Puan: ${Number(o.score || 0).toFixed(1)} / 5</span>
-            <span class="badge source">${esc(sourceLabel)}</span>
-            ${o.company_type ? `<span class="badge">${esc(o.company_type)}</span>` : ""}
-            ${o.custom_cv_path ? `<a class="badge mx-ok" href="/files/cv/${esc(o.custom_cv_path)}?download=1">Özel CV Hazır</a>` : ""}
-          </div>
-        </div>
-
-        <div class="badge-row">${reasons}</div>
-
-        <div class="opp-email-bar">
-          <div>
-            <span>E-Posta: ${emailSummary}</span>
-            ${o.website && /^https?:\/\//i.test(o.website) ? ` · <a href="${safeUrl(o.website)}" target="_blank" rel="noopener">Şirket Sitesi</a>` : ""}
-            ${listingLinkHtml}
-          </div>
-          ${o.reply_snippet ? `<div class="badge mx-ok">Yanıt: ${esc(o.reply_snippet)}</div>` : ""}
-        </div>
-
-        ${applied ? `<div class="opp-actions"><span class="badge mx-ok">${STATUS_LABELS[o.status] || o.status}</span>
-          <button class="btn btn-sm btn-outline" onclick="switchTab('applications')">Başvurularım'da gör</button></div>` : `
-        <div class="opp-actions">
-          <button class="btn btn-sm btn-outline" onclick="findEmailForOpp(${o.id}, this)">E-Posta Bul</button>
-          <button class="btn btn-sm btn-outline" onclick="tailorCvForOpp(${o.id}, this)">Pozisyona Özel CV Üret</button>
-          <button class="btn btn-sm btn-primary" onclick="openMailModal(${o.id}, false)">Başvuru Hazırla / Gönder</button>
-          <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat Hazırlığı</button>
-          <button class="btn btn-sm btn-success-outline" onclick="openApplyModal(${o.id})">Başvurdum</button>
-          <select class="status-select" onchange="changeOppStatus(${o.id}, this.value)">${statusOptions}</select>
-          <button class="btn btn-sm btn-danger-outline" onclick="removeOpp(${o.id})">Sil</button>
-        </div>`}
-      </article>`;
-    })
-    .join("");
+  const eksik = items.filter((o) => !o.selected_email && !isApplied(o)).length;
+  document.getElementById("ilanSayisi").textContent = items.length ? `${items.length} yer, en uygunu üstte${eksik ? `. ${eksik} yerin mail adresi yok` : ""}.` : "";
+  document.getElementById("btnBatchEmails").classList.toggle("hidden", !eksik);
+  const kalan = items.length - state.gosterilen;
+  const daha = document.getElementById("btnDahaFazla");
+  daha.classList.toggle("hidden", kalan <= 0);
+  daha.textContent = `${Math.min(ILAN_ADIM, kalan)} yer daha göster (${kalan} kaldı)`;
+  list.innerHTML = items.length
+    ? items.slice(0, state.gosterilen).map(ilanKarti).join("")
+    : `<div class="card empty-note">Burada kayıt yok. Yukarıdan ilanları tara ya da süzgeci değiştir.</div>`;
 }
 
-document.getElementById("btnRunScan").addEventListener("click", async (ev) => {
-  const btn = ev.currentTarget;
+function ilanKarti(o) {
+  const acik = state.openIlan.has(o.id);
+  const kaynak = SOURCE_LABELS[o.source] || o.source || "";
+  const dugme = isApplied(o)
+    ? `<a class="etiket" href="/basvurularim" data-tab="basvurularim">${STATUS_LABELS[o.status] || esc(o.status)}</a>`
+    : o.status === "red"
+    ? `<button class="btn btn-sm btn-outline" onclick="changeOppStatus(${o.id}, 'yeni')">Geri al</button>`
+    : `<button class="btn btn-sm btn-primary" onclick="basvur(${o.id}, this)" aria-label="${esc(o.company_name)}: başvur">Başvur</button>`;
+  return `
+  <article class="basvuru-kart ilan" id="ilan-${o.id}">
+    <div class="bas">
+      <span class="puan">${Math.round((o.score || 0) * 20)}<small>/ 100</small></span>
+      <button class="ilan-ad" aria-expanded="${acik}" aria-controls="ilan-ic-${o.id}" onclick="ilanAc(${o.id}, this)"><span class="ad">${esc(o.company_name)}</span><span class="isi">${esc(o.title)}</span></button>
+      <span class="sag"><span class="yer">${esc(o.location)}</span><span class="isi">${esc(kaynak)}</span></span>
+      ${dugme}
+    </div>
+    <div class="ilan-ic" id="ilan-ic-${o.id}" ${acik ? "" : "hidden"}>${acik ? ilanAyrinti(o) : ""}</div>
+  </article>`;
+}
+
+function ilanAyrinti(o) {
+  const dis = (url, ad) => (/^https?:\/\//i.test(url || "") ? `<a href="${safeUrl(url)}" target="_blank" rel="noopener">${ad}</a>` : "");
+  const dogrudan = o.source === "teknopark" || (!o.url && o.website);
+  const baglantilar = [dogrudan ? "" : dis(o.url, "İlanı aç"), dis(o.website, "Şirket sitesi")].filter(Boolean).join(" · ");
+  const baska = (o.found_emails || []).length - 1;
+  const neden = (o.score_reasons || []).map(esc).join(", ");
+  return `
+    <dl class="app-facts">
+      ${neden ? `<dt>Neden bu puan</dt><dd>${neden}</dd>` : ""}
+      <dt>Mail</dt><dd>${o.selected_email ? esc(o.selected_email) + (baska > 0 ? ` ve ${baska} adres daha` : "") : "Henüz bulunmadı"}</dd>
+      ${dogrudan ? `<dt>İlan</dt><dd>Açık ilan yok, şirkete doğrudan yazarsın</dd>` : ""}
+      ${baglantilar ? `<dt>Bağlantı</dt><dd>${baglantilar}</dd>` : ""}
+      ${o.custom_cv_path ? `<dt>CV</dt><dd><a href="/files/cv/${encodeURIComponent(o.custom_cv_path)}?download=1">Hazır CV'yi indir</a></dd>` : ""}
+    </dl>
+    ${isApplied(o) ? "" : `<div class="opp-actions">
+      ${o.status === "red" ? `<button class="btn btn-sm btn-danger-outline" onclick="removeOpp(${o.id})">Tamamen sil</button>` : `
+      ${o.selected_email ? "" : `<button class="btn btn-sm btn-outline" onclick="findEmailForOpp(${o.id}, this)">Mail adresini bul</button>`}
+      <button class="btn btn-sm btn-outline" onclick="tailorCvForOpp(${o.id}, this)">Bu ilana özel CV</button>
+      <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat hazırlığı</button>
+      <button class="btn btn-sm btn-outline" onclick="openApplyModal(${o.id})">Zaten başvurdum</button>
+      <button class="btn btn-sm btn-outline" onclick="changeOppStatus(${o.id}, 'red')">İlgilenmiyorum</button>`}
+    </div>`}`;
+}
+
+window.ilanAc = function (id, btn) {
+  const ic = document.getElementById(`ilan-ic-${id}`);
+  const acik = ic.hidden;
+  state.openIlan[acik ? "add" : "delete"](id);
+  if (acik) ic.innerHTML = ilanAyrinti(state.opportunities.find((o) => o.id === id));
+  ic.hidden = !acik;
+  btn.setAttribute("aria-expanded", acik);
+};
+
+document.getElementById("taraForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = document.getElementById("btnRunScan");
   const statusEl = document.getElementById("scanStatusText");
   const sources = [...document.querySelectorAll("#scanSources input:checked")].map((c) => c.value);
   if (!sources.length) return showToast("En az bir tarama kaynağı seç.", "error");
@@ -785,8 +715,9 @@ document.getElementById("btnRunScan").addEventListener("click", async (ev) => {
   }
 });
 
-document.getElementById("btnAddManual").addEventListener("click", async (ev) => {
-  const btn = ev.currentTarget;
+document.getElementById("ekleForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = document.getElementById("btnAddManual");
   btn.disabled = true;
   try {
     const res = await api("/api/opportunities/manual", {
@@ -825,27 +756,21 @@ document.getElementById("btnBatchEmails").addEventListener("click", async (ev) =
   }
 });
 
-document.querySelectorAll("#statusFilterTabs .chip-btn").forEach((b) => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("#statusFilterTabs .chip-btn").forEach((x) => x.classList.remove("active"));
-    b.classList.add("active");
-    state.activeStatusFilter = b.dataset.status;
-    loadOpportunities();
-  });
-});
+function ilanSuz() {
+  state.gosterilen = ILAN_ADIM;
+  loadOpportunities();
+}
 
-document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((b) => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("#sourceFilterTabs .chip-btn").forEach((x) => x.classList.remove("active"));
-    b.classList.add("active");
-    state.activeSourceFilter = b.dataset.source;
-    loadOpportunities();
-  });
-});
+["ilanDurum", "ilanKaynak"].forEach((id) => document.getElementById(id).addEventListener("change", ilanSuz));
 
 document.getElementById("radarSearch").addEventListener("input", () => {
   clearTimeout(window._searchT);
-  window._searchT = setTimeout(loadOpportunities, 260);
+  window._searchT = setTimeout(ilanSuz, 260);
+});
+
+document.getElementById("btnDahaFazla").addEventListener("click", () => {
+  state.gosterilen += ILAN_ADIM;
+  renderOpportunities();
 });
 
 window.findEmailForOpp = async function (id, btn) {
@@ -859,7 +784,7 @@ window.findEmailForOpp = async function (id, btn) {
     showToast(err.message, "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = "E-Posta Bul";
+    btn.textContent = "Mail adresini bul";
   }
 };
 
@@ -874,129 +799,33 @@ window.tailorCvForOpp = async function (id, btn) {
     showToast(err.message, "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Pozisyona Özel CV Üret";
+    btn.textContent = "Bu ilana özel CV";
   }
 };
 
 window.changeOppStatus = async function (id, status) {
   await api(`/api/opportunities/${id}`, { method: "PATCH", body: { status } });
-  showToast(`Durum güncellendi: ${STATUS_LABELS[status] || status}`, "success");
+  showToast(status === "red" ? "Listeden kaldırıldı. \"İlgilenmediklerim\" süzgecinde durur." : "Listeye geri alındı.", "success");
   await loadOpportunities();
 };
 
 window.removeOpp = async function (id) {
-  if (!confirm("Bu kaydı listeden silmek istiyor musun?")) return;
+  if (!confirm("Bu kayıt tamamen silinsin mi? Geri alınamaz.")) return;
   await api(`/api/opportunities/${id}`, { method: "DELETE" });
   await loadOpportunities();
 };
 
-// ----------------- BAŞVURU & GÖNDERİM MODALI -----------------
-
-window.openMailModal = async function (oppId, isFollowup = false, forcedLang = "auto") {
-  const opp = [...state.opportunities, ...state.applications].find((x) => x.id === oppId);
-  if (!opp) return;
-  state.modalOpp = opp;
-  state.modalIsFollowup = isFollowup;
-
-  const res = await api(`/api/opportunities/${oppId}/prepare-draft`, {
-    method: "POST",
-    body: { is_followup: isFollowup, cv_choice: "auto", lang: forcedLang },
-  });
-
-  if (!res.ok) return showToast(res.message, "error");
-
-  state.modalEmlFilename = res.eml_filename || "";
-  state.modalLinkedinNote = res.linkedin_note || "";
-  document.getElementById("modalTitle").textContent = isFollowup
-    ? `Takip E-Postası - ${opp.company_name}`
-    : `Başvuru Hazırla - ${opp.company_name}`;
-  document.getElementById("modalSubtitle").textContent = opp.title;
-  document.getElementById("modalToEmail").value = res.to_email || "";
-  document.getElementById("modalLang").value = res.lang || "tr";
-  document.getElementById("modalSubject").value = res.subject || "";
-  document.getElementById("modalBody").value = res.body || "";
-  document.getElementById("modalAttachmentInfo").textContent = res.attachment_filename
-    ? `Eklenecek PDF CV: ${res.attachment_filename}`
-    : "Not: Henüz PDF CV yok; 2. sekmeden Ana CV üretince otomatik eklenir.";
-
-  const pillsEl = document.getElementById("modalEmailPills");
-  const emails = opp.found_emails || [];
-  pillsEl.innerHTML = emails
-    .map(
-      (e) =>
-        `<button type="button" class="email-pill ${e.is_guess ? "guess" : ""}" data-email="${esc(e.email)}" onclick="selectModalEmail(this.dataset.email)">
-          ${esc(e.email)} (${esc(e.label || "")}${e.mx_valid ? " · MX✓" : ""})
-        </button>`
-    )
-    .join("");
-
-  updateModalLinks();
-
-  const smtpReady = Boolean(state.settings.smtp_user && state.settings.has_smtp_password);
-  const smtpBtn = document.getElementById("btnModalSendSmtp");
-  smtpBtn.disabled = !smtpReady;
-  document.getElementById("modalSendHint").textContent = smtpReady
-    ? "Doğrudan Gönder hazır! İstersen doğrudan gönder, istersen ekli CV'li .eml indir veya Gmail/Outlook Web'de aç."
-    : "Doğrudan göndermek için 6. Gönderim & Paylaşım sekmesinden e-posta ayarını ekleyebilir veya şifre vermeden .eml / Gmail Web taslağını kullanabilirsin.";
-
-  document.getElementById("mailModal").classList.remove("hidden");
-  await loadOpportunities();
+// Mail yalnız Başvur sayfasından gider; buradaki düğme yeri oraya ekleyip kartını açar
+window.basvur = async function (id, btn) {
+  btn.disabled = true;
+  try {
+    const res = await api("/api/basvuru/hazirla", { method: "POST", body: { id } });
+    if (res.ok) location.href = `/basvuru#k${id}`;
+    else showToast(res.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
 };
-
-window.selectModalEmail = function (addr) {
-  document.getElementById("modalToEmail").value = addr;
-  updateModalLinks();
-};
-
-function updateModalLinks() {
-  const to = encodeURIComponent(document.getElementById("modalToEmail").value.trim());
-  const su = encodeURIComponent(document.getElementById("modalSubject").value.trim());
-  const body = encodeURIComponent(document.getElementById("modalBody").value.trim());
-  document.getElementById("btnModalGmail").href = `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${body}`;
-  document.getElementById("btnModalOutlook").href = `https://outlook.live.com/mail/0/deeplink/compose?to=${to}&subject=${su}&body=${body}`;
-}
-
-["modalToEmail", "modalSubject", "modalBody"].forEach((id) => {
-  document.getElementById(id).addEventListener("input", updateModalLinks);
-});
-
-window.closeMailModal = function () {
-  document.getElementById("mailModal").classList.add("hidden");
-};
-
-document.getElementById("btnModalDownloadEml").addEventListener("click", async () => {
-  if (!state.modalOpp) return;
-  const res = await api(`/api/opportunities/${state.modalOpp.id}/prepare-draft`, {
-    method: "POST",
-    body: {
-      is_followup: state.modalIsFollowup,
-      to_email: document.getElementById("modalToEmail").value.trim(),
-      subject: document.getElementById("modalSubject").value.trim(),
-      body: document.getElementById("modalBody").value.trim(),
-      cv_choice: document.getElementById("modalCvChoice").value,
-    },
-  });
-  if (!res.ok) return showToast(res.message, "error");
-  window.location.href = `/files/drafts/${encodeURIComponent(res.eml_filename)}`;
-  showToast("Ekli CV içeren .eml taslağı indirildi. Çift tıklayıp gönderebilirsin.", "success");
-});
-
-document.getElementById("btnModalCopy").addEventListener("click", async () => {
-  const txt = `Alıcı: ${document.getElementById("modalToEmail").value}\nKonu: ${document.getElementById("modalSubject").value}\n\n${document.getElementById("modalBody").value}`;
-  await navigator.clipboard.writeText(txt);
-  showToast("E-posta bilgileri panoya kopyalandı.", "success");
-});
-
-document.getElementById("btnModalCopyLinkedin").addEventListener("click", async () => {
-  if (!state.modalLinkedinNote) return;
-  await navigator.clipboard.writeText(state.modalLinkedinNote);
-  showToast("250 karakterlik LinkedIn kısa mesajı kopyalandı.", "success");
-});
-
-document.getElementById("modalLang").addEventListener("change", (ev) => {
-  if (!state.modalOpp) return;
-  openMailModal(state.modalOpp.id, state.modalIsFollowup, ev.target.value);
-});
 
 window.openInterviewPrep = async function (oppId, btn) {
   btn.disabled = true;
@@ -1004,7 +833,7 @@ window.openInterviewPrep = async function (oppId, btn) {
   try {
     const res = await api(`/api/opportunities/${oppId}/interview-prep`, { method: "POST" });
     const prep = res.prep;
-    document.getElementById("ivModalTitle").textContent = `Mülakat Hazırlığı - ${prep.company}`;
+    document.getElementById("ivModalTitle").textContent = `${prep.company}: mülakat hazırlığı`;
     document.getElementById("ivModalSubtitle").textContent = `${prep.title} (${prep.ai_powered ? "Yapay Zeka Destekli" : "STAR / XYZ Çerçevesi"})`;
     const qHtml = (prep.questions || [])
       .map(
@@ -1028,7 +857,7 @@ window.openInterviewPrep = async function (oppId, btn) {
     showToast(err.message, "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Mülakat Hazırlığı";
+    btn.textContent = "Mülakat hazırlığı";
   }
 };
 
@@ -1036,58 +865,12 @@ window.closeInterviewModal = function () {
   document.getElementById("interviewModal").classList.add("hidden");
 };
 
-document.getElementById("btnModalMarkSent").addEventListener("click", async () => {
-  if (!state.modalOpp) return;
-  const status = state.modalIsFollowup ? "takip_gonderildi" : "gonderildi";
-  await api(`/api/opportunities/${state.modalOpp.id}`, {
-    method: "PATCH",
-    body: {
-      status,
-      selected_email: document.getElementById("modalToEmail").value.trim(),
-      draft_subject: document.getElementById("modalSubject").value.trim(),
-      draft_body: document.getElementById("modalBody").value.trim(),
-    },
-  });
-  closeMailModal();
-  showToast("Başvuru gönderildi olarak işaretlendi ve takibe alındı.", "success");
-  await loadOpportunities();
-  await loadApplications();
-});
-
-document.getElementById("btnModalSendSmtp").addEventListener("click", async (ev) => {
-  if (!state.modalOpp) return;
-  const btn = ev.currentTarget;
-  btn.disabled = true;
-  btn.textContent = "Gönderiliyor...";
-  try {
-    const res = await api(`/api/opportunities/${state.modalOpp.id}/send`, {
-      method: "POST",
-      body: {
-        to_email: document.getElementById("modalToEmail").value.trim(),
-        subject: document.getElementById("modalSubject").value.trim(),
-        body: document.getElementById("modalBody").value.trim(),
-        cv_choice: document.getElementById("modalCvChoice").value,
-        is_followup: state.modalIsFollowup,
-      },
-    });
-    if (res.ok) {
-      showToast(res.message, "success");
-      closeMailModal();
-      await loadOpportunities();
-      await loadApplications();
-    } else {
-      showToast(res.message, "error");
-    }
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Doğrudan Gönder (SMTP)";
-  }
-});
-
-// ----------------- 4. BAŞVURULARIM -----------------
+// ----------------- BAŞVURULARIM -----------------
 
 const YOL_LABELS = { mail: "Mail", form: "Form", ilan: "İlan sitesi", diger: "Diğer" };
 const WAITING = ["gonderildi", "takip_gerekli", "takip_gonderildi"];
+const YANITLI = ["yanit_geldi", "mulakat", "teklif", "red"];
+const hatirlatilir = (o) => o.basvuru_yolu === "mail" && o.draft_body && ["gonderildi", "takip_gerekli"].includes(o.status);
 
 function isApplied(o) {
   return !["yeni", "taslak", "red"].includes(o.status) || (o.status === "red" && !!o.sent_at);
@@ -1111,10 +894,9 @@ async function loadApplications() {
   const res = await api("/api/applications");
   state.applications = res.items || [];
   document.getElementById("btnAppSync").classList.toggle("hidden", !res.can_sync);
-  document.getElementById("appListLink").classList.toggle("hidden", !res.has_list);
   if (!res.can_sync) {
     document.getElementById("appSyncText").textContent =
-      "Mail ayarın yok, bu yüzden Gmail'den gönderdiklerin kendiliğinden eklenmez. Elle işaretleyebilir ya da 6. sekmeden mail ayarını girebilirsin.";
+      "Mail ayarın yok, bu yüzden kendi mail programından gönderdiklerin kendiliğinden eklenmez. Elle işaretleyebilir ya da \"Bağlantılar ve ayarlar\" sayfasından mailini bağlayabilirsin.";
   }
   keepNotes(renderApplications);
   return res;
@@ -1129,7 +911,7 @@ async function syncApplications() {
   const btn = document.getElementById("btnAppSync");
   const text = document.getElementById("appSyncText");
   btn.disabled = true;
-  text.textContent = "Gmail'e bakılıyor...";
+  text.textContent = "Gönderilenlere ve gelenlere bakılıyor...";
   try {
     const res = await api("/api/applications/sync", { method: "POST", body: {} });
     state.appSynced = res.ok;
@@ -1148,9 +930,10 @@ function renderApplications() {
   document.getElementById("appStats").innerHTML = [
     ["Toplam başvuru", all.length, ""],
     ["Yanıt bekleyen", count(WAITING), ""],
-    ["3 günü geçen", count(["takip_gerekli"]), "warn"],
-    ["Yanıt gelen", count(["yanit_geldi", "mulakat", "teklif", "red"]), "success"],
-    ["Mülakat", count(["mulakat"]), "success"],
+    ["Hatırlatma zamanı", count(["takip_gerekli"]), "warn"],
+    ["Yanıt gelen", count(YANITLI), "success"],
+    ["Mülakat ve kabul", count(["mulakat", "teklif"]), "success"],
+    ["Olumsuz", count(["red"]), ""],
   ]
     .map(([label, n, cls]) => `<div class="stat-card ${cls}"><span class="stat-label">${label}</span><strong>${n}</strong></div>`)
     .join("");
@@ -1160,14 +943,14 @@ function renderApplications() {
   const q = document.getElementById("appSearch").value.trim().toLocaleLowerCase("tr");
   const items = all.filter(
     (o) =>
-      (!st || (st === "bekleyen" ? WAITING.includes(o.status) : o.status === st)) &&
+      (!st || (st === "bekleyen" ? WAITING.includes(o.status) : st === "yanit" ? YANITLI.includes(o.status) : o.status === st)) &&
       (!yol || o.basvuru_yolu === yol) &&
       (!q || `${o.company_name} ${o.title}`.toLocaleLowerCase("tr").includes(q))
   );
   const list = document.getElementById("applicationsList");
   if (!items.length) {
     list.innerHTML = `<div class="card empty-note">${
-      all.length ? "Bu süzgece uyan başvuru yok." : "Henüz başvuru yok. Radardan gönderdiklerin ve Başvurdum dediklerin burada toplanır."
+      all.length ? "Bu süzgece uyan başvuru yok." : "Henüz başvuru yok. Başvur sayfasından gönderdiklerin ve Başvurdum dediklerin burada toplanır."
     }</div>`;
     return;
   }
@@ -1189,9 +972,12 @@ function applicationCard(o) {
       </div>
       <select class="status-select" aria-label="${esc(o.company_name)} durumu" onchange="changeAppStatus(${o.id}, this.value)">${options}</select>
     </div>
-    ${o.reply_snippet ? `<div class="small"><span class="badge ${o.reply_snippet.startsWith("Otomatik onay") ? "source" : "mx-ok"}">${esc(o.reply_snippet)}</span></div>` : ""}
+    ${sonYanit(o)}
     <details class="app-details" ${state.openApps.has(o.id) ? "open" : ""} ontoggle="state.openApps[this.open ? 'add' : 'delete'](${o.id})">
       <summary>Ayrıntı ve not</summary>
+      ${(o.yanitlar || []).length ? `<h3>Gelen cevaplar</h3>${[...o.yanitlar].reverse().map(yanitMetni).join("")}
+        <p class="small muted">Cevabın ne dediğini program sabit kurallarla anlar, bazen yanılabilir. Yanlışsa durumu sağ üstten değiştir.</p>
+        <h3>Senin başvurun</h3>` : ""}
       ${byMail
         ? `<dl class="app-facts">
             <dt>Alıcı</dt><dd>${esc(o.selected_email)}</dd>
@@ -1204,12 +990,27 @@ function applicationCard(o) {
       <label>Not<textarea rows="2" id="note-${o.id}" placeholder="Örn: Ayşe Hanım aradı, salı görüşme">${esc(o.notes)}</textarea></label>
       <div class="opp-actions mt-8">
         <button class="btn btn-sm btn-outline" onclick="saveAppNote(${o.id})">Notu kaydet</button>
-        <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat Hazırlığı</button>
-        ${byMail && ["gonderildi", "takip_gerekli"].includes(o.status) ? `<button class="btn btn-sm btn-outline" onclick="openMailModal(${o.id}, true)">Hatırlatma maili hazırla</button>` : ""}
+        <button class="btn btn-sm btn-outline" onclick="openInterviewPrep(${o.id}, this)">Mülakat hazırlığı</button>
+        ${hatirlatilir(o) ? `<a class="btn btn-sm btn-outline" href="/basvuru?hatirlat=${o.id}">Hatırlatma maili hazırla</a>` : ""}
         ${o.geri_alinabilir ? `<button class="btn btn-sm btn-danger-outline" onclick="undoApplied(${o.id})">Geri al</button>` : ""}
       </div>
     </details>
   </article>`;
+}
+
+const YANIT_RENK = { red: "olumsuz", ulasmadi: "olumsuz", mulakat: "iyi", teklif: "iyi", olumlu: "iyi", istek: "soru" };
+const kisaGun = (z) => new Date(z).toLocaleDateString("tr-TR", { day: "numeric", month: "long" });
+
+// Kartta en son gerçek cevap durur; otomatik "aldık" maili ancak başka cevap yoksa görünür
+function sonYanit(o) {
+  const l = o.yanitlar || [];
+  const y = [...l].reverse().find((x) => x.sonuc !== "otomatik") || l[l.length - 1];
+  if (!y) return o.reply_snippet ? `<p class="yanit"><span>${esc(o.reply_snippet)}</span></p>` : "";
+  return `<p class="yanit ${YANIT_RENK[y.sonuc] || ""}"><strong>${esc(y.etiket)}</strong><span>${esc(y.cumle || y.konu)}</span><small>${kisaGun(y.zaman)}</small></p>`;
+}
+
+function yanitMetni(y) {
+  return `<div class="app-mail"><strong>${esc(y.etiket)}</strong> <span class="muted">${esc(y.kim)}, ${kisaGun(y.zaman)}</span>\n${esc(y.konu)}${y.metin ? `\n\n${esc(y.metin)}` : ""}</div>`;
 }
 
 window.changeAppStatus = async function (id, status) {
@@ -1263,7 +1064,9 @@ window.closeApplyModal = function () {
 };
 
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") closeApplyModal();
+  if (ev.key !== "Escape") return;
+  closeApplyModal();
+  closeInterviewModal();
 });
 
 document.getElementById("applyForm").addEventListener("submit", async (ev) => {
@@ -1284,94 +1087,19 @@ document.getElementById("btnAppManual").addEventListener("click", () => openAppl
 document.getElementById("btnAppSync").addEventListener("click", syncApplications);
 ["appStatus", "appYol", "appSearch"].forEach((id) => document.getElementById(id).addEventListener("input", () => keepNotes(renderApplications)));
 
-// ----------------- 6. AYARLAR, IMAP TAKİP VE SIFIRLAMA -----------------
-
-function fillSettingsForm() {
-  const form = document.getElementById("settingsForm");
-  const cfg = state.settings || {};
-  [
-    "send_mode", "smtp_user", "smtp_host", "smtp_port",
-    "imap_host", "imap_port", "daily_email_limit", "followup_days",
-    "ai_provider", "ollama_url",
-  ].forEach((k) => {
-    if (form.elements[k]) form.elements[k].value = cfg[k] ?? "";
-  });
-  document.getElementById("smtpPassBadge").textContent = cfg.has_smtp_password ? "(Kayıtlı)" : "(Girilmedi)";
-  document.getElementById("aiKeyBadge").textContent = cfg.has_ai_api_key ? "(Kayıtlı)" : "(Girilmedi)";
-
-  // 1. sekmedeki Hızlı Yapay Zeka kartını da eşitle
-  const prov = cfg.ai_provider || "none";
-  document.getElementById("quickAiProvider").value = prov;
-  document.getElementById("quickAiKeyBadge").textContent = cfg.has_ai_api_key ? "(Kayıtlı)" : "(Girilmedi)";
-
-  loadModelsIntoSelect("quickAiModelSelect", "quickModelHint", prov, "", cfg.ai_model || "");
-  loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, "", cfg.ai_model || "");
-
-  const aiOn = prov !== "none" && (prov === "ollama" || cfg.has_ai_api_key);
-  const stBanner = document.getElementById("quickAiStatus");
-  stBanner.textContent = aiOn
-    ? `Durum: Yapay Zeka (${prov.toUpperCase()} · ${cfg.ai_model || "Önerilen"}) aktif - CV, özel kurallar ve öneriler AI ile çalışır.`
-    : "Durum: Dahili ücretsiz motor aktif (isteğe bağlı AI anahtarı ekleyebilirsin).";
-  stBanner.className = `status-banner ${aiOn ? "ai-on" : ""}`;
-}
-
-document.querySelector('#settingsForm [name="ai_provider"]').addEventListener("change", (ev) => {
-  loadModelsIntoSelect(
-    "settingsAiModelSelect",
-    "settingsModelHint",
-    ev.target.value,
-    document.getElementById("settingsAiKey").value.trim()
-  );
-});
-document.getElementById("settingsAiKey").addEventListener("change", () => {
-  const prov = document.querySelector('#settingsForm [name="ai_provider"]').value;
-  if (prov && prov !== "none") {
-    loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, document.getElementById("settingsAiKey").value.trim());
-  }
-});
-document.getElementById("btnSettingsFetchModels").addEventListener("click", () => {
-  const prov = document.querySelector('#settingsForm [name="ai_provider"]').value;
-  loadModelsIntoSelect("settingsAiModelSelect", "settingsModelHint", prov, document.getElementById("settingsAiKey").value.trim());
-});
-
-document.getElementById("settingsForm").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const fd = new FormData(ev.currentTarget);
-  const payload = Object.fromEntries(fd.entries());
-  const res = await api("/api/settings", { method: "POST", body: payload });
-  state.settings = res.settings;
-  fillSettingsForm();
-  renderDashboard();
-  showToast(res.message, "success");
-});
-
-document.getElementById("btnTestEmail").addEventListener("click", async () => {
-  const res = await api("/api/settings/test-email", { method: "POST", body: {} });
-  showToast(res.message, res.ok ? "success" : "error");
-});
-
 document.getElementById("btnCheckReplies").addEventListener("click", async (ev) => {
   const btn = ev.currentTarget;
   btn.disabled = true;
   try {
-    const res = await api("/api/tracker/check-replies", { method: "POST" });
+    const res = await api("/api/applications/sync", { method: "POST", body: {} });
     showToast(res.message, res.ok ? "success" : "error");
-    await loadOpportunities();
+    await ozetYenile();
   } finally {
     btn.disabled = false;
   }
 });
 
-document.getElementById("btnResetAll").addEventListener("click", async () => {
-  if (!confirm("Tüm profilin, CV dosyaların, kayıtlı şirketler ve ayarların bu bilgisayardan silinecek. Emin misin?")) return;
-  const res = await api("/api/reset-data", { method: "POST" });
-  showToast(res.message, "success");
-  await bootstrap();
-  switchTab("cv-upload");
-});
-
-const HASH_TABS = { "#cv": "cv-upload", "#profil": "profile", "#alanlar": "profile", "#radar": "radar", "#basvurularim": "applications", "#ayarlar": "settings" };
 bootstrap().then(() => {
-  if (HASH_TABS[location.hash]) switchTab(HASH_TABS[location.hash]);
-  if (location.hash === "#alanlar") document.getElementById("alanCvCard").scrollIntoView();
+  switchTab(adrestekiBolum(), "", false);
+  if (location.hash === "#alanlar") document.getElementById("alanlar").scrollIntoView();
 });

@@ -468,10 +468,10 @@ class BasvuruTest(unittest.TestCase):
         veri = {"to_email": "baska@firma.example", "subject": "Konu", "body": "Metin"}
         with patch.object(mailer, "_smtp_deliver") as gonder, patch.object(mailer.imaplib, "IMAP4_SSL") as kutu:
             for yol in ("send", "mailbox-draft"):
-                self.assertEqual(istemci.post(f"/api/opportunities/{opp['id']}/{yol}", json=veri).status_code, 409)
+                self.assertEqual(istemci.post(f"/api/opportunities/{opp['id']}/{yol}", json={**veri, "onay": True}).status_code, 409)
             gonder.assert_not_called()
             kutu.assert_not_called()
-            istemci.post(f"/api/opportunities/{opp['id']}/send", json={**veri, "is_followup": True})
+            istemci.post(f"/api/opportunities/{opp['id']}/send", json={**veri, "is_followup": True, "onay": True})
             gonder.assert_called_once()
 
     def test_taslaktan_gonderilen_bulunur(self) -> None:
@@ -509,7 +509,7 @@ class BasvuruTest(unittest.TestCase):
         self.assertEqual((r["sent_at"], r["basvuru_yolu"], r["status"]), ("2026-12-20T00:00:00", "form", "gonderildi"))
         self.assertEqual(db.list_opportunities(status="basvurulmamis"), [])
         # kilit: içerik ve alıcı değişmez, ikinci mail ve yeni CV yok; durum ve not değişir
-        for son, veri in (("/send", {"to_email": "x@genel.example"}), ("/prepare-draft", {}), ("/tailor-cv", {}), ("/find-email", {}), ("/applied", {"basvuru_yolu": "ilan"})):
+        for son, veri in (("/send", {"to_email": "x@genel.example", "onay": True}), ("/prepare-draft", {}), ("/tailor-cv", {}), ("/find-email", {}), ("/applied", {"basvuru_yolu": "ilan"})):
             self.assertEqual(c.post(yol + son, json=veri).status_code, 409, son)
         c.patch(yol, json={"status": "mulakat", "notes": "salı", "draft_body": "DEĞİŞTİ", "sent_at": ""})
         k = c.get("/api/applications").get_json()["items"][0]
@@ -586,6 +586,7 @@ class BasvuruTest(unittest.TestCase):
         ]
         with patch.object(mailer.imaplib, "IMAP4_SSL") as sunucu:
             kutu = sunucu.return_value.__enter__.return_value
+            kutu.list.return_value = ("OK", [])
             kutu.search.return_value = ("OK", [b"1 2"])
             kutu.fetch.return_value = ("OK", gelen)
             r = mailer.check_imap_replies()
@@ -594,7 +595,7 @@ class BasvuruTest(unittest.TestCase):
             son = {o["company_name"]: (o["status"], o["reply_snippet"][:13]) for o in db.list_applications()}
             self.assertEqual(son["Yanit"][0], "yanit_geldi")
             self.assertEqual((son["Bulten"][1], son["Eski"][1]), ("", ""))
-            self.assertEqual((son["Onay"][1], son["Aday Sistemi (TR)"][1]), ("Otomatik onay", "Otomatik onay"))
+            self.assertEqual((son["Onay"][1], son["Aday Sistemi (TR)"][1]), ("Otomatik yanı", "Otomatik yanı"))
             self.assertNotEqual(son["Onay"][0], "yanit_geldi")
             # yanlış yanıt elle düzeltilirse aynı mail yeniden işlenmez
             y = next(o for o in db.list_applications() if o["company_name"] == "Yanit")

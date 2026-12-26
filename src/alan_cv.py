@@ -1,4 +1,4 @@
-"""Alana göre ayrı CV'ler ve radardaki ilanlardan başvuru sayfası (/basvuru) hazırlama.
+"""Alana göre ayrı CV'ler ve ilanlardan Başvur sayfasını (/basvuru) hazırlama.
 
 Kural: CV'de olmayan hiçbir bilgi eklenmez. Yalnız başlık ve özet yazılır, var olanların sırası değişir.
 """
@@ -12,7 +12,7 @@ from . import config
 from .ai_helper import ai_is_configured, generate_json
 from .config import load_profile, save_profile
 from .cv_engine import _build_summary, alan_slug, generate_cv_files
-from .db import basvuruldu_mu, list_opportunities, update_opportunity
+from .db import basvuruldu_mu, get_opportunity, list_opportunities, update_opportunity
 from .job_finder import ISTANBUL_ANADOLU, ISTANBUL_AVRUPA, _expand_role_terms, _normalize_tr
 from .mailer import draft_application_email, is_guessed_email
 
@@ -190,21 +190,40 @@ def _yaka(konum: str) -> str:
     return "belirsiz"
 
 
-def listeyi_hazirla() -> dict[str, Any]:
-    """Radardaki başvurulmamış yerlere CV, mail metni ve gerekçe ekleyip başvuru sayfasına koyar.
+def _genel_cv(profile: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Alan CV'si olmayan için genel CV; yoksa profildeki bilgilerden üretilir. (kayıt, şimdi mi üretildi)"""
+    pdf, yeni = Path(profile.get("master_cv_pdf") or "").name, False
+    if not pdf or not (config.CV_DIR / pdf).exists():
+        d, yeni = generate_cv_files(profile, opportunity=None), True
+        pdf = d["pdf_filename"]
+        save_profile({"master_cv_pdf": pdf, "master_cv_docx": d["docx_filename"], "master_cv_html": d["html_filename"]})
+    return {"alan": "Genel", "pdf": pdf}, yeni
 
-    Elle hazırlanmış kayıtlara ve kullanıcının dokunduğu taslaklara karışmaz.
+
+def listeyi_hazirla(opp_id: int | None = None) -> dict[str, Any]:
+    """Başvurulmamış yerlere CV, mail metni ve gerekçe ekleyip Başvur sayfasına koyar.
+
+    opp_id verilirse yalnız o yer eklenir. Elle hazırlanmış kayıtlara ve kullanıcının yazdığı taslaklara karışmaz.
     """
+    tek = get_opportunity(opp_id) if opp_id else None
+    if opp_id and not tek:
+        return {"ok": False, "message": "Kayıt bulunamadı."}
+    if tek and (tek["basvuru"] or basvuruldu_mu(tek)):
+        return {"ok": True, "count": 0, "message": f"{tek['company_name']} zaten Başvur sayfanda."}
     profile = load_profile()
     cvler = [k for k in profile.get("alan_cvleri") or [] if (config.CV_DIR / k["pdf"]).exists()]
     if not profile.get("full_name"):
-        return {"ok": False, "message": "Önce 1. sekmeden CV'ni yükle ya da 2. sekmede bilgilerini doldur."}
+        return {"ok": False, "message": "Önce CV'ni yükle ya da \"Bilgilerim ve CV'lerim\" sayfasında bilgilerini doldur."}
+    genel_yeni = False
+    if tek and not cvler:
+        genel, genel_yeni = _genel_cv(profile)
+        cvler = [genel]
     if not cvler:
-        return {"ok": False, "message": "Önce 2. sekmede alanlarını yazıp CV'lerini hazırla."}
-    adaylar = [o for o in list_opportunities() if o["status"] == "yeni" and not basvuruldu_mu(o)]
+        return {"ok": False, "message": "Önce \"Bilgilerim ve CV'lerim\" sayfasında alanlarını yazıp CV'lerini hazırla."}
+    adaylar = [tek] if tek else [o for o in list_opportunities() if o["status"] == "yeni" and not basvuruldu_mu(o)]
     adaylar = [o for o in adaylar if not o["basvuru"] or o["basvuru"].get("otomatik")]
     if not adaylar:
-        return {"ok": False, "message": "Eklenecek yeni yer yok. 3. sekmeden tarama yap ya da bir ilan ekle."}
+        return {"ok": False, "message": "Eklenecek yeni yer yok. İlanlar sayfasından tarama yap ya da bir ilan ekle."}
     adaylar.sort(key=lambda o: -(o["score"] or 0))
     for o in adaylar[:MAX_LISTE]:
         cv = en_uygun_cv(o, cvler)
@@ -216,10 +235,13 @@ def listeyi_hazirla() -> dict[str, Any]:
             dikkat.append("Mail adresi tahmini, şirketin sitesinde görülmedi. Doğru adresi bulup yazmadan gönderilmez.")
         elif not o["selected_email"]:
             dikkat.append("Mail adresi bulunamadı.")
+        if genel_yeni:
+            dikkat.append("Genel CV'n bilgilerinden şimdi hazırlandı, göndermeden önce açıp oku.")
         onceki = o["basvuru"].get("cv")
         elle_secilmis = o["custom_cv_path"] and o["custom_cv_path"] != onceki and (config.CV_DIR / Path(o["custom_cv_path"]).name).exists()
         ek = o["custom_cv_path"] if elle_secilmis else cv["pdf"]
-        mail = draft_application_email(alana_gore_profil(profile, ek), o, ai=False)
+        yazili = bool(tek and o["draft_subject"] and o["draft_body"])  # kullanıcının taslağı silinmesin
+        mail = {"subject": o["draft_subject"], "body": o["draft_body"]} if yazili else draft_application_email(alana_gore_profil(profile, ek), o, ai=False)
         update_opportunity(
             o["id"],
             {
@@ -241,7 +263,8 @@ def listeyi_hazirla() -> dict[str, Any]:
                 "custom_cv_path": ek,
                 "draft_subject": mail["subject"],
                 "draft_body": mail["body"],
+                "status": "yeni" if o["status"] == "red" else o["status"],  # "olumsuz" demişti, fikrini değiştirdi
             },
         )
     n = len(adaylar[:MAX_LISTE])
-    return {"ok": True, "count": n, "message": f"{n} yer CV'si ve mail metniyle başvuru sayfana eklendi. Göndermeden önce hepsini oku."}
+    return {"ok": True, "count": n, "message": f"{n} yer CV'si ve mail metniyle Başvur sayfana eklendi. Göndermeden önce hepsini oku."}

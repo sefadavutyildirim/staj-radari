@@ -48,7 +48,7 @@ def ensure_dirs() -> None:
 DEFAULT_PROFILE: dict[str, Any] = {
     "completed": False,
     "full_name": "",
-    "ad_onayli": False,  # adını ve soyadını 2. sekmede kendisi kaydettiyse True; değilse yapay zekaya metin gitmez
+    "ad_onayli": False,  # adını ve soyadını formda kendisi kaydettiyse True; değilse yapay zekaya metin gitmez
     "email": "",
     "phone": "",
     "linkedin": "",

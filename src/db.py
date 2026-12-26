@@ -92,12 +92,15 @@ def init_db() -> None:
             conn.execute(
                 f"UPDATE opportunities SET basvuru_yolu = 'mail' WHERE basvuru_yolu = '' AND {BASVURULMUS} AND id IN ({MAIL_GITMIS})"
             )
+        for sutun in ("yanitlar", "durum_at"):  # şirketten gelen mailler; durumu elle son değiştirdiğin an
+            if sutun not in cols:
+                conn.execute(f"ALTER TABLE opportunities ADD COLUMN {sutun} TEXT DEFAULT ''")
         conn.commit()
 
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
-    for field in ("score_reasons", "found_emails"):
+    for field in ("score_reasons", "found_emails", "yanitlar"):
         try:
             d[field] = json.loads(d.get(field) or "[]")
         except Exception:
@@ -222,12 +225,14 @@ def update_opportunity(opp_id: int, fields: dict[str, Any]) -> dict[str, Any] | 
         "reply_snippet",
         "basvuru",
         "basvuru_yolu",
+        "yanitlar",
+        "durum_at",
     }
     updates: dict[str, Any] = {}
     for k, v in fields.items():
         if k not in allowed:
             continue
-        if k in ("score_reasons", "found_emails", "basvuru") and not isinstance(v, str):
+        if k in ("score_reasons", "found_emails", "basvuru", "yanitlar") and not isinstance(v, str):
             updates[k] = json.dumps(v, ensure_ascii=False)
         else:
             updates[k] = v
@@ -267,6 +272,8 @@ def list_opportunities(
     params: list[Any] = []
     if status == "basvurulmamis":
         query += f" AND NOT {BASVURULMUS} AND status != 'red'"
+    elif status == "ilgilenmiyorum":
+        query += " AND status = 'red' AND sent_at = ''"
     elif status and status != "tumu":
         query += " AND status = ?"
         params.append(status)
@@ -307,7 +314,7 @@ def undo_applied(opp_id: int) -> dict[str, Any] | None:
         return None
     return update_opportunity(
         opp_id,
-        {"status": "taslak" if opp["draft_body"] else "yeni", "sent_at": "", "followup_sent_at": "", "reply_snippet": "", "basvuru_yolu": ""},
+        {"status": "taslak" if opp["draft_body"] else "yeni", "sent_at": "", "followup_sent_at": "", "reply_snippet": "", "basvuru_yolu": "", "yanitlar": [], "durum_at": ""},
     )
 
 
@@ -408,6 +415,9 @@ def get_dashboard_stats(followup_days: int = 3) -> dict[str, Any]:
     refresh_followup_statuses(followup_days=followup_days)
     with _connect() as conn:
         rows = conn.execute("SELECT status, selected_email, score FROM opportunities").fetchall()
+        # Başvurularım sayfasıyla aynı sayı çıksın: olumsuz yanıt da başvurudur, "ilgilenmiyorum" değildir
+        sent_total = conn.execute(f"SELECT COUNT(*) FROM opportunities WHERE {BASVURULMUS}").fetchone()[0]
+        olumsuz = conn.execute("SELECT COUNT(*) FROM opportunities WHERE status = 'red' AND sent_at != ''").fetchone()[0]
 
     total = len(rows)
     with_email = sum(1 for r in rows if (r["selected_email"] or "").strip())
@@ -417,18 +427,11 @@ def get_dashboard_stats(followup_days: int = 3) -> dict[str, Any]:
         st = r["status"] or "yeni"
         by_status[st] = by_status.get(st, 0) + 1
 
-    sent_total = (
-        by_status.get("gonderildi", 0)
-        + by_status.get("takip_gerekli", 0)
-        + by_status.get("takip_gonderildi", 0)
-        + by_status.get("yanit_geldi", 0)
-        + by_status.get("mulakat", 0)
-        + by_status.get("teklif", 0)
-    )
     replies = (
         by_status.get("yanit_geldi", 0)
         + by_status.get("mulakat", 0)
         + by_status.get("teklif", 0)
+        + olumsuz
     )
     return {
         "total": total,

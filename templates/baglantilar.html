@@ -1,0 +1,175 @@
+{% extends 'temel.html' %}
+{% block icerik %}
+      <header class="page-head">
+        <div>
+          <h1>Bağlantılar ve ayarlar</h1>
+          <p class="muted">Yapay zeka anahtarını ve mail şifreni nereden alacağın burada anlatılıyor. İkisi de isteğe bağlı, ikisi olmadan da başvurabilirsin.</p>
+        </div>
+      </header>
+      <nav class="atlama" aria-label="Bu sayfadaki bölümler">
+        <a class="btn btn-sm btn-outline" href="#adim-ai">Yapay zeka anahtarı</a>
+        <a class="btn btn-sm btn-outline" href="#adim-mail">Mail adresi</a>
+        <a class="btn btn-sm btn-outline" href="#ilk-komut">Yapay zekadan yardım iste</a>
+        <a class="btn btn-sm btn-outline" href="#ayarlar">Ayarlar</a>
+        <a class="btn btn-sm btn-outline" href="#veriler">Paylaş ya da sil</a>
+      </nav>
+
+      <section class="card baglanti" id="adim-ai">
+        <header><h2>Yapay zeka anahtarı <small>isteğe bağlı</small></h2><span class="hal"></span></header>
+        <div>
+          <p>Bağlarsan CV özetlerini ve mailleri senin projelerine göre yapay zeka yazar. Bağlamazsan program hazır kalıplarla çalışır.</p>
+          <p>Bunun için bir <b>API anahtarı</b> gerekiyor. Anahtar, yapay zekanın "bu istek şu kişiden geliyor" demesini sağlayan uzun bir şifredir. Ücretsiz kullanım hakkı olduğu için Google Gemini ile başla.</p>
+          <ol>
+            <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google'ın anahtar sayfasını aç</a> ve Gmail hesabınla gir. Google bu hizmet için 18 yaş şartı koyuyor.</li>
+            <li>İlk girişte koşulları kabul etmeni ister. Kabul edince Google çoğu zaman bir anahtarı kendisi oluşturur.</li>
+            <li>Listede anahtar yoksa <b>Create API key</b> (API anahtarı oluştur) düğmesine bas.</li>
+            <li>Anahtarın yanındaki kopyalama simgesine bas. Harf ve rakamdan oluşan uzun bir yazıdır.</li>
+            <li>Buraya dön, kutuya yapıştır ve düğmeye bas. Kart bilgisi girmen gerekmez.</li>
+          </ol>
+          <p class="small muted">Anahtarını kimseyle paylaşma, ekran görüntüsüne alma. Başkası ele geçirirse senin hakkını kullanır. Şüphelenirsen aynı sayfadan silip yenisini oluştur.</p>
+        </div>
+        <form id="ai-form">
+          <label>Yapay zeka
+            <select id="ai-saglayici">
+              <option value="gemini">Google Gemini (ücretsiz hakkı var)</option>
+              <option value="groq">Groq (ücretsiz hakkı var)</option>
+              <option value="openai">OpenAI (ücretli)</option>
+              <option value="ollama">Ollama (bilgisayarında çalışır, anahtar istemez)</option>
+            </select>
+          </label>
+          <label id="ai-anahtar-kutu">Anahtar
+            <input type="password" id="ai-anahtar" autocomplete="off" placeholder="Kopyaladığın anahtarı yapıştır">
+          </label>
+          <p class="small" id="ai-adres"></p>
+          <div class="dugme"><button class="btn btn-primary" type="submit">Kaydet ve dene</button><button class="btn btn-outline" type="button" id="ai-kapat" hidden>Yapay zekayı kaldır</button></div>
+          <div class="sonuc" role="status"></div>
+        </form>
+      </section>
+
+      <section class="card baglanti" id="adim-mail">
+        <header><h2>Mail adresi <small>isteğe bağlı</small></h2><span class="hal"></span></header>
+        <div>
+          <p>Bağlarsan başvuruları buradan, kendi adresinle gönderirsin. Şirket maili senden gelmiş görür, cevabı da sana yazar.</p>
+          <p>Bunun için Gmail şifren değil, <b>uygulama şifresi</b> gerekiyor. Google'ın yalnız bu program için verdiği 16 harflik ayrı bir şifredir. Sildiğin an programın erişimi biter, Gmail şifren değişmez.</p>
+          <ol>
+            <li><a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">Google hesabının güvenlik sayfasını aç</a> ve <b>2 Adımlı Doğrulama</b>'yı aç. Telefonuna kod gelir. Zaten açıksa bu adımı geç.</li>
+            <li><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Uygulama şifreleri sayfasını aç</a>. Google burada Gmail şifreni yeniden sorabilir.</li>
+            <li>Uygulama adı kutusuna <b>Staj Radarı</b> yaz, <b>Oluştur</b>'a bas.</li>
+            <li>Ekrana gelen 16 harfi kopyala. Pencereyi kapatınca bir daha gösterilmez.</li>
+            <li>Kutuya mail adresini yaz, 16 harfi yapıştır ve düğmeye bas. Kendi adresine bir deneme maili gider.</li>
+          </ol>
+          <p class="small muted">Program bu şifreyle üç iş yapar: onayladığın maili gönderir, istersen taslak kutuna taslak koyar, başvurularına cevap gelmiş mi diye gönderilen ve gelen kutuna bakar. Yalnız başvurduğun şirketten gelen maili açar, okundu diye işaretlemez, hiçbir maili silmez.</p>
+        </div>
+        <form id="mail-form">
+          <label>Mail adresin
+            <input type="email" id="mail-adres" autocomplete="off" placeholder="adin@gmail.com">
+          </label>
+          <label>Uygulama şifresi
+            <input type="password" id="mail-sifre" autocomplete="off" placeholder="16 harf, boşluklar kalabilir">
+          </label>
+          <div class="dugme"><button class="btn btn-primary" type="submit">Kaydet ve kendime deneme maili gönder</button><button class="btn btn-outline" type="button" id="mail-kapat" hidden>Mail bağlantısını kaldır</button></div>
+          <div class="sonuc" role="status"></div>
+        </form>
+        <div class="tam">
+          <h3>Gmail kullanmıyorsan</h3>
+          <ul>
+            <li><b>Hotmail ve Outlook</b> bu yolla bağlanmıyor, Microsoft kapattı. Gmail adresi aç ya da aşağıdaki yolu kullan.</li>
+            <li><b>iCloud:</b> <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a> adresinde "Uygulamaya özel parolalar" bölümünden şifre al.</li>
+            <li><b>Yandex:</b> Mail ayarlarındaki "Posta programları" bölümünde uygulama şifrelerine izin ver, sonra <a href="https://id.yandex.com/security/app-passwords" target="_blank" rel="noopener noreferrer">uygulama şifresi oluştur</a>.</li>
+            <li><b>Okul maili:</b> Okulların çoğu buna izin vermez, Gmail kullan.</li>
+          </ul>
+          <h3>Şifre vermek istemiyorsan</h3>
+          <p><a href="/basvuru">Başvur</a> sayfasında her yerin altındaki "Kendi mail programımdan göndereceğim" bölümünü aç. CV'si eklenmiş maili dosya olarak indirip kendin gönderebilirsin.</p>
+        </div>
+      </section>
+
+      <section class="card baglanti" id="ilk-komut">
+        <header><h2>Kendi yapay zekandan yardım iste <small>isteğe bağlı</small></h2></header>
+        <div class="tam">
+          <p>Kurarken ya da kullanırken takıldığında kullandığın yapay zekaya sorabilirsin. Hazır ilk mesajı kopyala, yapıştır, gerisini o sorsun.</p>
+          <div class="uyari"><strong>Önce bunu bil:</strong> Program kendi içinde adını ve iletişim bilgilerini gizler, burada gizleyemez. Sohbete yazdığın her şey ve yapay zekanın açtığı her dosya o şirkete gider. Aşağıdaki mesajlarda "data klasörünü açma" yazıyor; bu bir ricadır, kilit değildir. Anahtarını ve şifreni sohbete hiç yazma, yalnız bu sayfadaki kutulara yaz.</div>
+        </div>
+        <div class="tam">
+          <h3>Pencereden kullanıyorsan</h3>
+          <p>Claude, ChatGPT ya da Gemini'nin sitesini veya uygulamasını aç, yeni sohbete şunu yapıştır:</p>
+          <div class="komut mesajli">
+            <div><span class="small muted">İlk mesaj</span><button type="button" class="btn btn-sm btn-outline" data-kopyala="mesaj-pencere">Kopyala</button></div>
+            <pre id="mesaj-pencere">Bilgisayarıma Staj Radarı adlı staj başvuru programını kurdum. Kendi bilgisayarımda çalışıyor, tarayıcıda açılıyor. Yazılım bilmiyorum. Bana adım adım yardım et: her seferinde tek adım söyle, ben "yaptım" deyince sonrakine geç.
+
+Sırayla şunları yapacağız:
+1. "CV yükle" sayfasında CV'mi yüklemek, "Bilgilerim ve CV'lerim" sayfasında bilgilerimi kontrol etmek
+2. İstersem ücretsiz Google Gemini anahtarı alıp "Bağlantılar ve ayarlar" sayfasına kaydetmek
+3. İstersem Gmail uygulama şifresi alıp mail adresimi aynı sayfada bağlamak
+4. Başvuracağım alanlar için ayrı CV çıkarmak
+5. "İlanlar" sayfasında tarama yapmak, "Başvur" sayfasında mailleri okuyup göndermek
+
+Benden şifre, anahtar ya da TC kimlik numarası isteme. Bunları yalnız programın kutularına yazacağım. Emin olmadığın düğme adını uydurma, ekranda ne gördüğümü sor. Şimdi ilk adımı söyle.</pre>
+          </div>
+        </div>
+        <div class="tam">
+          <h3>Terminalden kullanıyorsan</h3>
+          <p>Bu araçlar programın klasörünü okuyup sana göre yönlendirir. Biri kurulu değilse önce kur:</p>
+          <table class="tablo">
+            <thead><tr><th scope="col">Araç</th><th scope="col">Windows'ta kurulum (PowerShell)</th><th scope="col">Başlatma</th></tr></thead>
+            <tbody>
+              <tr><td>Claude Code<br><span class="small muted">Ücretli Claude planı ister</span></td><td><code>irm https://claude.ai/install.ps1 | iex</code></td><td><code>claude</code></td></tr>
+              <tr><td>Codex<br><span class="small muted">ChatGPT hesabıyla çalışır</span></td><td><code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></td><td><code>codex</code></td></tr>
+              <tr><td>Antigravity<br><span class="small muted">Google hesabıyla, Gemini CLI'nin yerine geldi</span></td><td><a href="https://antigravity.google/download" target="_blank" rel="noopener noreferrer">antigravity.google/download</a></td><td><code>agy</code></td></tr>
+            </tbody>
+          </table>
+          <p class="small muted">Mac ve Linux'ta Claude Code için <code>curl -fsSL https://claude.ai/install.sh | bash</code>, Codex için <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>.</p>
+          <ol>
+            <li>Başlat menüsüne <b>PowerShell</b> yaz ve aç. Mac'te <b>Terminal</b>'i aç.</li>
+            <li>Programın klasörüne geçmek için şunu yapıştır, Enter'a bas:
+              <div class="komut"><div><span class="small muted">Klasöre geç</span><button type="button" class="btn btn-sm btn-outline" data-kopyala="komut-klasor">Kopyala</button></div><pre id="komut-klasor">cd "{{ klasor }}"</pre></div></li>
+            <li>Tablodaki başlatma komutunu yaz (örneğin <code>claude</code>), Enter'a bas. İlk açılışta hesabınla girmeni ister.</li>
+            <li>Açılan ekrana ilk mesajı yapıştır:
+              <div class="komut mesajli"><div><span class="small muted">İlk mesaj</span><button type="button" class="btn btn-sm btn-outline" data-kopyala="mesaj-terminal">Kopyala</button></div>
+              <pre id="mesaj-terminal">Önce bu klasördeki AGENTS.md ve README.md dosyalarını oku. Bu, Staj Radarı adlı staj başvuru programı. Yazılım bilmiyorum. Programı başlatmama ve kullanmama yardım et, her seferinde tek adım söyle, kısa ve sade yaz.
+
+data klasörünü ve .env dosyasını açma, içlerinde CV'm ve şifrelerim var. Hiçbir şirkete mail gönderme; mailleri programdaki Başvur sayfasından ben göndereceğim. Benden şifre ya da anahtar isteme. Bir dosyayı değiştirmeden ya da silmeden önce bana sor.</pre></div></li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="card baglanti" id="ayarlar">
+        <header><h2>Ayarlar</h2></header>
+        <form id="ayar-form" class="tam">
+          <div class="form-grid">
+            <label>Bir günde en çok kaç mail gitsin<input type="number" name="daily_email_limit" min="1" max="60" required></label>
+            <label>Kaç gün yanıt gelmezse hatırlatılsın<input type="number" name="followup_days" min="1" max="14" required></label>
+          </div>
+          <details class="app-details mt-12">
+            <summary>Gelişmiş ayarlar</summary>
+            <p class="small muted mt-8">Bilmiyorsan dokunma. Gmail, iCloud ve Yandex için sunucular kendiliğinden yazılır.</p>
+            <div class="form-grid">
+              <label>Yapay zeka modeli<select name="ai_model" id="ai-model"></select></label>
+              <label>Ollama adresi<input type="text" name="ollama_url"></label>
+              <label>Giden mail sunucusu (SMTP)<input type="text" name="smtp_host"></label>
+              <label>Giden mail kapısı<input type="number" name="smtp_port"></label>
+              <label>Gelen mail sunucusu (IMAP)<input type="text" name="imap_host"></label>
+              <label>Gelen mail kapısı<input type="number" name="imap_port"></label>
+            </div>
+            <div class="dugme"><button type="button" class="btn btn-sm btn-outline" id="modelleri-getir">Modelleri getir</button><span class="small muted" id="model-notu" role="status"></span></div>
+            <p class="small muted mt-8">Mail sunucusunu değiştirirsen kayıtlı mail şifren silinir, yeniden girmen gerekir.</p>
+          </details>
+          <div class="dugme"><button class="btn btn-primary" type="submit">Ayarları kaydet</button></div>
+          <div class="sonuc" role="status"></div>
+        </form>
+      </section>
+
+      <section class="card baglanti" id="veriler">
+        <header><h2>Paylaş ya da sil</h2></header>
+        <div>
+          <h3>Arkadaşına ver</h3>
+          <p>Kullandığın klasörü kopyalama, içinde CV'n ve şifrelerin var. Bu düğme onları dışarıda bırakan temiz bir paket indirir.</p>
+          <div class="dugme"><a class="btn btn-outline" href="/api/share/clean-zip">Temiz zip indir</a></div>
+        </div>
+        <div>
+          <h3>Her şeyi sil</h3>
+          <p>CV'lerin, bilgilerin, başvuru listen, anahtarın ve mail şifren bu bilgisayardan silinir. Geri alınamaz.</p>
+          <div class="dugme" id="sil-yer"><button type="button" class="btn btn-danger-outline" id="sil">Bütün bilgilerimi sil</button></div>
+        </div>
+      </section>
+{% endblock %}
+{% block betik %}<script src="/static/baglantilar.js"></script>{% endblock %}

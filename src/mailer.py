@@ -7,6 +7,7 @@ import imaplib
 import re
 import smtplib
 import ssl
+import time
 from datetime import datetime, timedelta
 from email.header import decode_header
 from email.message import EmailMessage
@@ -18,7 +19,8 @@ from urllib.parse import quote
 from . import config
 from .ai_helper import ai_is_configured, generate_text
 from .config import MICROSOFT_ALANLARI, load_settings, mail_alani
-from .db import count_sent_today, has_sent_to_email, list_applications, list_opportunities, log_send, update_opportunity
+from .db import count_sent_today, get_opportunity, has_sent_to_email, list_applications, list_opportunities, log_send, update_opportunity
+from .yanit import SONUCLAR, mail_metni, sade, yeni_kisim, yorumla
 
 
 def _slugify(text: str) -> str:
@@ -390,9 +392,12 @@ def sync_sent_from_mailbox(gun: int = 30) -> dict[str, Any]:
             for parca in basliklar:
                 if not isinstance(parca, tuple):
                     continue
-                bas = email.message_from_bytes(parca[1], policy=email.policy.default)
-                konu = " ".join(str(bas["Subject"] or "").split())
-                for _, adres in getaddresses([str(bas["To"] or "")]):
+                try:
+                    bas = email.message_from_bytes(parca[1], policy=email.policy.default)
+                    konu, alicilar = " ".join(str(bas["Subject"] or "").split()), getaddresses([str(bas["To"] or "")])
+                except Exception:  # bozuk başlık; öteki mailler okunmaya devam eder
+                    continue
+                for _, adres in alicilar:
                     adaylar = aranan.get((_eslesme_anahtari(adres), konu))
                     if not adaylar:
                         continue
@@ -414,7 +419,7 @@ def sync_sent_from_mailbox(gun: int = 30) -> dict[str, Any]:
                     bulunan.append(opp["id"])
         return {"ok": True, "found": bulunan}
     except Exception as exc:
-        return {"ok": False, "found": bulunan, "message": f"Gmail'in Gönderilenler'i okunamadı: {exc}"}
+        return {"ok": False, "found": bulunan, "message": f"Mail kutunun Gönderilenler'i okunamadı: {exc}"}
 
 
 def save_mailbox_draft(to_email: str, subject: str, body: str, attachment_path: str = "") -> dict[str, Any]:
@@ -436,7 +441,7 @@ def save_mailbox_draft(to_email: str, subject: str, body: str, attachment_path: 
             status, _ = mail.append(_find_folder(mail, "Drafts", "[Gmail]/Drafts"), "(\\Draft)", None, msg.as_bytes(policy=msg.policy.clone(linesep="\r\n")))
         if status != "OK":
             return {"ok": False, "message": "Taslak kaydedilemedi."}
-        return {"ok": True, "message": "Taslak, CV ekli olarak Gmail Taslaklar'a kondu."}
+        return {"ok": True, "message": "Taslak, CV ekli olarak mail kutunun Taslaklar'ına kondu."}
     except Exception as exc:
         return {"ok": False, "message": f"Taslak kaydedilemedi: {exc}"}
 
@@ -525,7 +530,7 @@ def send_opportunity_email(
     if not user or not password:
         return {
             "ok": False,
-            "message": "Doğrudan gönderim için e-posta ayarların eksik. İstersen Ayarlar'dan ekle, istemezsen .eml veya Gmail Web taslağını kullan.",
+            "message": "Doğrudan gönderim için e-posta ayarların eksik. \"Bağlantılar ve ayarlar\" sayfasından ekle ya da kartın altındaki \"Kendi mail programımdan göndereceğim\" bölümünü kullan.",
         }
     if not to_email or "@" not in to_email:
         return {"ok": False, "message": "Geçerli bir alıcı e-posta adresi bulunamadı."}
@@ -595,87 +600,193 @@ def _decode_mime_header(value: str) -> str:
 
 
 _ROBOT_GONDEREN = re.compile(r"no-?_?reply|do-?not-?reply|mailer-daemon|postmaster|bounce|ticket|bulten|newsletter|kampanya|marketing", re.I)
-_BASVURU_KONUSU = re.compile(r"başvuru|basvuru|staj|application|talep|ticket|received|aldık|aldi", re.I)
+_BASVURU_KONUSU = re.compile(r"başvuru|basvuru|staj|intern|application|talep|ticket|received|aldık|aldi|aday|candida|mülakat|mulakat|interview|pozisyon|position", re.I)
+# Şirketin kendi sitesi yerine ilan sitesinin adresi kayıtlı olabilir
+_ILAN_SITELERI = ("linkedin.com", "kariyer.net", "youthall.com", "techcareer.net", "eleman.net", "yenibiris.com", "indeed.com", "glassdoor.com", "google.com", "secretcv.com")
+_YANIT_BASLIKLARI = "FROM SUBJECT DATE AUTO-SUBMITTED PRECEDENCE LIST-UNSUBSCRIBE IN-REPLY-TO REFERENCES X-FAILED-RECIPIENTS"
+BEKLEYEN_DURUMLAR = ("gonderildi", "takip_gerekli", "takip_gonderildi")
+KESIN_DURUMLAR = ("mulakat", "teklif", "red")
 
 
-def _gonderen_sirket_mi(opp: dict[str, Any], ad: str, adres: str) -> bool:
-    """Gönderen adresi şirketin alan adında mı, ya da başvuru sistemi üzerinden şirket adıyla mı yazmış?"""
+# "Örnek AŞ İnsan Kaynakları" şirketin kendisidir, "Örnek Yayınları" başka bir yer olabilir
+_IK_ADI = re.compile(r"(\W+(ik|insan|kaynaklari|hr|human|resources|kariyer|careers?|recruit\w*|talent|acquisition|staj|ekibi|team|a\.?s|ltd|sti|inc)\b)*\W*$")
+
+
+def _eslesme(opp: dict[str, Any], ad: str, adres: str) -> int:
+    """Mail bu şirketten mi? 4 yazdığın adres, 3 şirketin alan adı, 2 başka adres ama gönderen adı şirket, 1 adı yalnız benziyor, 0 değil."""
     alan = adres.rsplit("@", 1)[-1]
-    ad = " ".join(ad.lower().split())
-    sirket = " ".join(re.sub(r"\(.*?\)", "", opp["company_name"]).lower().split())
-    hedef = _eslesme_anahtari(opp["selected_email"]) if "@" in (opp.get("selected_email") or "") else ""
-    if hedef and (adres == hedef or alan == hedef or alan.endswith("." + hedef) or ad == hedef):
-        return True
-    return len(sirket) >= 4 and ad == sirket
+    if adres == (opp.get("selected_email") or "").strip().lower():
+        return 4
+    ad, sirket = sade(ad), sade(re.sub(r"\(.*?\)", "", opp["company_name"]))
+    hedefler = {_eslesme_anahtari(opp["selected_email"])} if "@" in (opp.get("selected_email") or "") else set()
+    site = re.sub(r"^(https?://)?(www\.)?", "", (opp.get("website") or "").strip().lower()).split("/")[0].split(":")[0]
+    if "." in site and site not in ORTAK_ALANLAR and not site.endswith(_ILAN_SITELERI):
+        hedefler.add(site)
+    if any(adres == h or alan == h or alan.endswith("." + h) for h in hedefler):
+        return 3
+    if ad in hedefler or (len(sirket) >= 4 and ad.startswith(sirket) and _IK_ADI.match(ad[len(sirket) :])):
+        return 2
+    return int(len(sirket) >= 4 and ad.startswith(sirket + " "))
 
 
-def check_imap_replies(opportunities: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Gelen kutusunda, başvuru tarihinden sonra şirketten gelen yanıtları bulur. Otomatik onay yanıt sayılmaz, not düşülür."""
+def _hangi_basvuru(takip: list[dict[str, Any]], ad: str, adres: str) -> tuple[list[dict[str, Any]], bool]:
+    """En iyi eşleşen başvurular ve bunun kesin olup olmadığı. Kesin değilse cevap görünür ama durumu değiştirmez."""
+    puan = [(_eslesme(o, ad, adres), o) for o in takip]
+    en_iyi = max((p for p, _ in puan), default=0)
+    secilen = [o for p, o in puan if p == en_iyi] if en_iyi else []
+    return secilen, en_iyi > 1 and len(secilen) == 1
+
+
+def _duz(metin: str) -> str:
+    """Bozuk kodlanmış harfler veritabanına yazmayı durdurmasın."""
+    return metin.encode("utf-8", "replace").decode("utf-8")
+
+
+def _basliklar(mail: imaplib.IMAP4, tarih: str, alanlar: str) -> list[tuple[bytes, str, EmailMessage]]:
+    """Açık klasörde o tarihten sonraki maillerin (sıra no, kutuya geliş zamanı, başlık) listesi."""
+    nolar = mail.search(None, "SINCE", tarih)[1][0].split()
+    out = []
+    for i in range(0, len(nolar), 200):
+        for parca in mail.fetch(b",".join(nolar[i : i + 200]), f"(INTERNALDATE BODY.PEEK[HEADER.FIELDS ({alanlar})])")[1]:
+            if isinstance(parca, tuple):
+                gelis = imaplib.Internaldate2tuple(parca[0])
+                out.append((parca[0].split()[0], time.strftime("%Y-%m-%dT%H:%M:%S", gelis) if gelis else "", email.message_from_bytes(parca[1], policy=email.policy.default)))
+    return out
+
+
+def _gonderdigim_mailler(mail: imaplib.IMAP4, tarih: str, takip: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Gönderilenler'deki mailin kimliği -> başvuru. Yanıt başka bir adresten gelse de zincirinden tanınır."""
+    mail.select(_find_folder(mail, "Sent", "[Gmail]/Sent Mail"), readonly=True)
+    adresler = {(o["selected_email"] or "").strip().lower(): o for o in takip if "@" in (o.get("selected_email") or "")}
+    out = {}
+    for _, _, bas in _basliklar(mail, tarih, "TO MESSAGE-ID"):
+        try:
+            for _, adres in getaddresses([str(bas["To"] or "")]):
+                if adres.lower() in adresler and bas["Message-ID"]:
+                    out[str(bas["Message-ID"]).strip()] = adresler[adres.lower()]
+        except Exception:  # bozuk başlık
+            continue
+    return out
+
+
+def _gelen_baslik(bas: EmailMessage, gelis: str) -> dict[str, Any]:
+    """Gelen mailin başlığından gerekenler. Çok bozuk başlıkta hata verir; çağıran o maili atlar."""
+    ad, adres = (getaddresses([str(bas["From"] or "")]) or [("", "")])[0]
+    try:
+        zaman = _yerel_zaman(str(bas["Date"]))
+    except Exception:  # tarih yok ya da okunmuyor
+        zaman = ""
+    if gelis and (not zaman or zaman > (datetime.fromisoformat(gelis) + timedelta(minutes=10)).isoformat()):
+        zaman = gelis  # tarihi gönderen yazar, saati ileride olabilir
+    return {
+        "ad": _duz(ad),
+        "adres": _duz(adres.lower()),
+        "zaman": zaman,
+        "konu": _duz(" ".join(str(bas["Subject"] or "").split()))[:300],
+        "ulasmayan": {a.strip().lower() for a in str(bas["X-Failed-Recipients"] or "").split(",") if a.strip()},
+        "toplu": str(bas["Auto-Submitted"] or "no").lower() != "no" or str(bas["Precedence"] or "").lower() in ("bulk", "list", "junk") or bool(bas["List-Unsubscribe"]),
+        "kimlikler": f"{bas['In-Reply-To'] or ''} {bas['References'] or ''}".split(),
+    }
+
+
+def _islendi_mi(opp: dict[str, Any], zaman: str, konu: str) -> bool:
+    return any(y["zaman"] == zaman and y["konu"] == konu for y in opp["yanitlar"])
+
+
+def _yaniti_isle(opp_id: int, kayit: dict[str, str]) -> bool:
+    """Yanıtı başvuruya ekler, gerekiyorsa durumunu değiştirir. Senin elle verdiğin karardan eski mail durumu değiştirmez."""
+    opp = get_opportunity(opp_id)  # mailler okunurken durumu sen değiştirmiş olabilirsin
+    if not opp or not opp.get("sent_at") or _islendi_mi(opp, kayit["zaman"], kayit["konu"]):
+        return False
+    elle = opp.get("durum_at") or ""
+    if not elle and not opp["yanitlar"]:  # bu özellikten önceki kayıt
+        geri_cevrilmis = opp["status"] in BEKLEYEN_DURUMLAR and opp["reply_snippet"] and not opp["reply_snippet"].startswith("Otomatik")
+        if opp["status"] in KESIN_DURUMLAR or geri_cevrilmis:
+            elle = opp["updated_at"]
+    opp["durum_at"] = elle
+    hedef, durum = SONUCLAR[kayit["sonuc"]][1], opp["status"]
+    son_karar = max((y["zaman"] for y in opp["yanitlar"] if SONUCLAR[y["sonuc"]][1] in KESIN_DURUMLAR), default="")
+    if hedef and kayit["zaman"] > elle and kayit["zaman"] >= son_karar:
+        if hedef in KESIN_DURUMLAR and not (hedef == "mulakat" and durum == "teklif"):
+            opp["status"] = hedef
+        elif durum in BEKLEYEN_DURUMLAR:
+            opp["status"] = "yanit_geldi"
+    # Eskilerin metni atılır, kaydı kalır; yoksa aynı mail her güncellemede yeni sanılır
+    tumu = sorted([*opp["yanitlar"], kayit], key=lambda y: y["zaman"])
+    opp["yanitlar"] = [{**y, "metin": ""} for y in tumu[:-10]] + tumu[-10:]
+    onemli = [y for y in opp["yanitlar"] if y["sonuc"] != "otomatik"] or opp["yanitlar"]
+    son = onemli[-1]
+    opp["reply_snippet"] = f"{SONUCLAR[son['sonuc']][0]}: {son['cumle'] or son['konu']} ({son['zaman'][:10]})"[:220]
+    update_opportunity(opp["id"], {k: opp[k] for k in ("status", "yanitlar", "reply_snippet", "durum_at")})
+    return True
+
+
+def check_imap_replies() -> dict[str, Any]:
+    """Gelen kutusunda şirketlerden gelen mailleri bulur, okur ve ne dendiğini başvuruya işler. Posta kutusunu değiştirmez."""
     cfg = load_settings(mask_secrets=False)
     user = (cfg.get("smtp_user") or "").strip()
     password = (cfg.get("smtp_password") or "").strip()
     if not user or not password:
-        return {"ok": False, "matched": 0, "message": "Yanıt takibi için Ayarlar'dan e-posta ve uygulama şifreni girmelisin."}
+        return {"ok": False, "matched": 0, "message": "Mail kutuna bakılması için \"Bağlantılar ve ayarlar\" sayfasından mail adresini bağla."}
 
-    kayitlar = list_applications() if opportunities is None else opportunities
-    takip = [o for o in kayitlar if o.get("status") in ("gonderildi", "takip_gerekli", "takip_gonderildi") and o.get("sent_at")]
+    takip = [o for o in list_applications() if o.get("sent_at")]
     if not takip:
-        return {"ok": True, "matched": 0, "message": "Takip edilecek gönderilmiş başvuru yok."}
+        return {"ok": True, "matched": 0, "message": "Yanıtı beklenecek başvuru yok."}
 
-    yanit = onay = 0
+    yeni: list[tuple[dict[str, Any], dict[str, str]]] = []
     try:
         ilk = max(datetime.fromisoformat(min(o["sent_at"] for o in takip)), datetime.now() - timedelta(days=90))
+        tarih = imaplib.Time2Internaldate(ilk.timestamp())[1:12].strip()
         host = (cfg.get("imap_host") or "imap.gmail.com").strip()
         with imaplib.IMAP4_SSL(host, int(cfg.get("imap_port") or 993), timeout=25) as mail:
             mail.login(user, password)
-            mail.select("INBOX", readonly=True)
-            tarih = imaplib.Time2Internaldate(ilk.timestamp())[1:12].strip()
-            nolar = mail.search(None, "SINCE", tarih)[1][0].split()
-            parcalar = []
-            for i in range(0, len(nolar), 200):
-                parcalar += mail.fetch(
-                    b",".join(nolar[i : i + 200]),
-                    "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE AUTO-SUBMITTED PRECEDENCE LIST-UNSUBSCRIBE)])",
-                )[1]
-        for parca in parcalar:
-            if not isinstance(parca, tuple):
-                continue
-            bas = email.message_from_bytes(parca[1], policy=email.policy.default)
-            ad, adres = (getaddresses([str(bas["From"] or "")]) or [("", "")])[0]
-            adres = adres.lower()
-            if "@" not in adres or adres == user.lower():
-                continue
             try:
-                zaman = _yerel_zaman(str(bas["Date"]))
-            except (TypeError, ValueError):
-                continue
-            konu = " ".join(str(bas["Subject"] or "").split())
-            otomatik = (
-                bool(_ROBOT_GONDEREN.search(adres))
-                or str(bas["Auto-Submitted"] or "no").lower() != "no"
-                or str(bas["Precedence"] or "").lower() in ("bulk", "list", "junk")
-                or bool(bas["List-Unsubscribe"])
-            )
-            if otomatik and not _BASVURU_KONUSU.search(konu):
-                continue  # bülten, kampanya
-            for opp in takip:
-                if opp["status"] == "yanit_geldi" or zaman < opp["sent_at"] or not _gonderen_sirket_mi(opp, ad, adres):
+                zincir = _gonderdigim_mailler(mail, tarih, takip)
+            except imaplib.IMAP4.error:  # Gönderilenler bulunamadı; adres eşleşmesi yine çalışır
+                zincir = {}
+            mail.select("INBOX", readonly=True)
+            for no, gelis, bas in _basliklar(mail, tarih, _YANIT_BASLIKLARI):
+                try:
+                    b = _gelen_baslik(bas, gelis)
+                except Exception:  # tek bozuk mail, öteki cevapların okunmasını durdurmasın
                     continue
-                ozet = f"{konu} ({zaman[:10]})"[:220]
-                if otomatik:
-                    ozet = f"Otomatik onay: {ozet}"
-                if ozet == opp.get("reply_snippet"):
-                    continue  # daha önce işlendi; kullanıcının elle düzelttiği durumu ezme
-                alanlar = {"reply_snippet": ozet}
-                if not otomatik:
-                    alanlar["status"] = "yanit_geldi"
-                update_opportunity(opp["id"], alanlar)
-                opp.update(alanlar)
-                yanit += not otomatik
-                onay += otomatik
-        mesaj = f"{yanit} yeni yanıt" if yanit else "Yeni yanıt yok"
-        if onay:
-            mesaj += f", {onay} otomatik onay"
-        return {"ok": True, "matched": yanit, "auto": onay, "message": f"Gelen kutusu tarandı: {mesaj}."}
+                adres, zaman, konu, ulasmayan = b["adres"], b["zaman"], b["konu"], b["ulasmayan"]
+                if "@" not in adres or adres == user.lower() or not zaman:
+                    continue
+                otomatik = b["toplu"] or bool(_ROBOT_GONDEREN.search(adres))
+                zincirdeki = next((zincir[k] for k in b["kimlikler"] if k in zincir), None)
+                if otomatik and not ulasmayan and not zincirdeki and not _BASVURU_KONUSU.search(konu):
+                    continue  # bülten, kampanya
+                if ulasmayan and re.search(r"delay|gecik", konu, re.I):
+                    continue  # sunucu yeniden deneyecek
+                kesin = True
+                if ulasmayan:
+                    ilgili = [o for o in takip if (o.get("selected_email") or "").strip().lower() in ulasmayan]
+                elif zincirdeki:
+                    ilgili = [zincirdeki]
+                else:
+                    ilgili, kesin = _hangi_basvuru([o for o in takip if zaman >= o["sent_at"]], b["ad"], adres)
+                ilgili = [o for o in ilgili if zaman >= o["sent_at"] and not _islendi_mi(o, zaman, konu)]
+                if not ilgili:
+                    continue
+                metin = ""
+                if not ulasmayan:  # yalnız şirketin maili açılır; ekler büyükse sonu alınmaz
+                    ham = next((p[1] for p in mail.fetch(no, "(BODY.PEEK[]<0.300000>)")[1] if isinstance(p, tuple)), b"")
+                    try:
+                        metin = _duz(yeni_kisim(mail_metni(email.message_from_bytes(ham, policy=email.policy.default))))
+                    except Exception:  # içi okunamadı; yine de "Yanıt geldi" diye görünür
+                        metin = ""
+                for opp in ilgili:
+                    sonuc, cumle = ("ulasmadi", f"{opp['selected_email']} adresine giden mail geri döndü.") if ulasmayan else yorumla(metin, opp.get("draft_body") or "", otomatik)
+                    if not kesin and sonuc not in ("otomatik", "istek"):
+                        sonuc = "yanit"  # hangi başvurunun cevabı olduğu belli değil, kararı sen verirsin
+                    yeni.append((opp, {"zaman": zaman, "kim": b["ad"] or adres, "adres": adres, "konu": konu, "sonuc": sonuc, "etiket": SONUCLAR[sonuc][0], "cumle": cumle, "metin": metin[:4000]}))
+        # Eskiden yeniye işlenir: "görüşelim"den sonra gelen ret, son söz olarak kalır
+        yeni = [(opp, kayit) for opp, kayit in sorted(yeni, key=lambda x: x[1]["zaman"]) if _yaniti_isle(opp["id"], kayit)]
     except Exception as exc:
-        return {"ok": False, "matched": yanit, "message": f"Gelen kutusu okunamadı: {exc}"}
+        return {"ok": False, "matched": 0, "message": f"Gelen kutusu okunamadı: {exc}"}
+    gercek = [(o, y) for o, y in yeni if y["sonuc"] != "otomatik"]
+    mesaj = "yeni dönüş yok" if not gercek else f"{len(gercek)} yeni dönüş. " + ", ".join(f"{o['company_name']}: {y['etiket'].lower()}" for o, y in gercek[:6]) + (" ve diğerleri" if len(gercek) > 6 else "")
+    if len(yeni) > len(gercek):
+        mesaj += f", {len(yeni) - len(gercek)} otomatik yanıt"
+    return {"ok": True, "matched": len(gercek), "auto": len(yeni) - len(gercek), "message": f"Gelenler: {mesaj}."}

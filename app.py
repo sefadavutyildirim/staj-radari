@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, redirect, render_template, request, send_file, send_from_directory
 
 from scripts.paketle import create_clean_share_zip
 from src import config
@@ -36,6 +36,7 @@ from src.cv_engine import (
 from src.db import (
     BASVURU_YOLLARI,
     basvuruldu_mu,
+    count_sent_today,
     delete_opportunity,
     get_dashboard_stats,
     get_opportunity,
@@ -108,14 +109,38 @@ def _safe_file_inside(base: Path, filename: str) -> Path | None:
         return None
 
 
-@app.get("/")
-def index() -> str:
-    return render_template("index.html")
+# Menü, sayfa adresleri ve özet ekranındaki kartlar bu tek listeden çıkar.
+# (kod, adres, ad, şablon, açıklama)
+SAYFALAR = [
+    ("ozet", "/", "Özet", "index.html", ""),
+    ("cv", "/cv", "CV yükle", "index.html", "PDF ya da Word CV'ni ver, bilgilerin forma yazılsın."),
+    ("profil", "/profil", "Bilgilerim ve CV'lerim", "index.html", "Bilgilerini düzelt, her alan için ayrı CV çıkar."),
+    ("ilanlar", "/ilanlar", "İlanlar", "index.html", "İlanları ve şirketleri tara, mail adreslerini bul."),
+    ("basvur", "/basvuru", "Başvur", "basvuru.html", "Hazır maili oku, düzelt, gönder. Mail yalnız buradan gider."),
+    ("basvurularim", "/basvurularim", "Başvurularım", "index.html", "Kime yazdın, kim yanıt verdi, kime hatırlatma yazılacak."),
+    ("baglantilar", "/baglantilar", "Bağlantılar ve ayarlar", "baglantilar.html", "Yapay zeka anahtarı ve mail şifresi nereden alınır, nasıl bağlanır."),
+    ("tanitim", "/tanitim", "Tanıtım", "tanitim.html", "Program ne yapar, bilgilerin nereye gider, takılınca ne yapılır."),
+]
+MENU = [{"kod": k, "adres": a, "ad": ad, "aciklama": ac} for k, a, ad, _, ac in SAYFALAR]
 
 
-@app.get("/basvuru")
-def basvuru_sayfasi() -> str:
-    return render_template("basvuru.html")
+def _sayfa(kod: str, sablon: str):
+    return lambda: render_template(sablon, menu=MENU, sayfa=kod, klasor=config.BASE_DIR)
+
+
+for _kod, _adres, _, _sablon, _ in SAYFALAR:
+    app.add_url_rule(_adres, f"sayfa_{_kod}", _sayfa(_kod, _sablon))
+
+
+@app.get("/rehber")
+def eski_rehber():
+    return redirect("/tanitim")  # adresteki #adim-... parçasını tarayıcı kendisi taşır
+
+
+@app.get("/tanitim/<any(gorsel, yazi):klasor>/<path:dosya>")
+def tanitim_dosyasi(klasor: str, dosya: str):
+    """Tanıtım resimleri ve yazı tipi docs/ içinde bir kez durur, program da oradan okur."""
+    return send_from_directory(config.BASE_DIR / "docs" / klasor, dosya)
 
 
 # CV'ye ya da maile kullanıcının adını yazan uçlar; ad boşken "Ad Soyad" imzalı belge çıkmasın
@@ -125,30 +150,31 @@ AD_GEREKEN = {"api_mailbox_draft", "api_apply_cv_suggestions", "api_generate_mas
 @app.before_request
 def _once_ad():
     if request.endpoint in AD_GEREKEN and not (load_profile().get("full_name") or "").strip():
-        return jsonify({"ok": False, "message": "Önce 2. sekmede adını ve soyadını yazıp kaydet."}), 400
+        return jsonify({"ok": False, "message": "Önce \"Bilgilerim ve CV'lerim\" sayfasında adını ve soyadını yazıp kaydet."}), 400
     return None
-
-
-@app.get("/rehber")
-def rehber_sayfasi() -> str:
-    return render_template("rehber.html")
 
 
 @app.get("/api/durum")
 def api_durum():
-    """Rehberin hangi adımda olduğunu göstermesi için; anahtar ve şifre asla dönmez."""
-    profile, settings = load_profile(), load_settings(mask_secrets=True)
+    """Menünün altı, özet ve tanıtım sayfası buradan dolar; anahtar ve şifre asla dönmez."""
+    profile, settings, liste = load_profile(), load_settings(mask_secrets=True), list_basvuru()
     return jsonify(
         {
             "cv": bool(profile.get("full_name")),
             "ad": profile.get("full_name", ""),
+            "bolum": profile.get("department") or "",
+            "cv_yuklendi": bool(profile.get("has_existing_cv")),
+            "genel_cv": bool(profile.get("master_cv_pdf")),
             "ai_hazir": ai_gonderebilir(),
             "ai": ai_is_configured(),
             "ai_provider": settings.get("ai_provider", "none"),
             "mail": bool(settings.get("smtp_user") and settings.get("has_smtp_password")),
             "mail_adresi": settings.get("smtp_user", ""),
             "alan_cv": len(profile.get("alan_cvleri") or []),
-            "liste": len(list_basvuru()),
+            "liste": len(liste),
+            "bekleyen": sum(1 for o in liste if o["status"] in ("yeni", "taslak")),
+            "bugun_giden": count_sent_today(),
+            "gunluk_sinir": settings.get("daily_email_limit", 25),
         }
     )
 
@@ -173,7 +199,7 @@ def api_alan_cvleri_uret():
     if not kayitlar:
         return jsonify({"ok": False, "message": "En az bir alan yaz. Örneğin: Veri Analizi, Yazılım"}), 400
     yazan = "yapay zeka" if all(k["ai"] for k in kayitlar) else "hazır kalıp"
-    ek = " Yapay zekanın yazması için 2. sekmede adını ve soyadını kaydet." if ai_is_configured() and not ai_gonderebilir() else ""
+    ek = " Yapay zekanın yazması için aşağıdaki formda adını ve soyadını kaydet." if ai_is_configured() and not ai_gonderebilir() else ""
     return jsonify({"ok": True, "items": kayitlar, "message": f"{len(kayitlar)} ayrı CV hazır. Özetleri {yazan} yazdı, göndermeden önce oku.{ek}"})
 
 
@@ -188,17 +214,23 @@ def api_alan_cv_duzelt():
 
 @app.post("/api/basvuru/hazirla")
 def api_basvuru_hazirla():
-    return jsonify(listeyi_hazirla())
+    """Gövdede id varsa yalnız o yeri ekler (İlanlar sayfasındaki Başvur düğmesi)."""
+    opp_id = (request.get_json(silent=True) or {}).get("id")
+    return jsonify(listeyi_hazirla(int(opp_id) if opp_id else None))
 
 
 @app.get("/api/basvuru")
 def api_basvuru():
     settings = load_settings(mask_secrets=True)
     cvs = sorted(p.name for p in config.CV_DIR.glob("*_CV_Staj_*.pdf"))
+    genel = load_profile().get("master_cv_pdf") or ""
+    if genel and genel not in cvs and (config.CV_DIR / Path(genel).name).exists():
+        cvs.append(genel)
     return jsonify(
         {
             "items": list_basvuru(followup_days=settings.get("followup_days", 3)),
             "cvs": cvs,
+            "genel_cv": genel,
             "can_send": bool(settings.get("has_smtp_password")),
             "ai": ai_is_configured(),
         }
@@ -320,7 +352,7 @@ def api_ai_apply_instructions():
                 "ok": True,
                 "ai_reply": "",
                 "rescored": 0,
-                "message": "Özel talimatların kaydedildi. Yapay zekanın bu kurallara göre ilan puanlaması ve öneri üretmesi için 1. veya 6. sekmeden ücretsiz Gemini/Groq/Ollama bağlayabilirsin.",
+                "message": "Özel talimatların kaydedildi. Yapay zekanın bu kurallara göre ilan puanlaması ve öneri üretmesi için \"Bağlantılar ve ayarlar\" sayfasından ücretsiz Gemini/Groq/Ollama bağlayabilirsin.",
             }
         )
 
@@ -429,7 +461,7 @@ def api_upload_cv():
             "message": (
                 f"CV okundu! {len([k for k, v in extracted.items() if v not in (None, '', [])])} alan otomatik dolduruldu "
                 + ("ve yapay zeka önerileri hazırlandı." if ai_powered else "ve denetim önerileri hazırlandı.")
-                + ("" if ad_kesin_mi() else " Şimdi 2. sekmede adını ve soyadını yazıp kaydet.")
+                + ("" if ad_kesin_mi() else " Şimdi formda adını ve soyadını yazıp kaydet.")
                 + (" Adını bilmeden gizleyemediğim için metni yapay zekaya göndermedim; kaydettikten sonra CV'ni yeniden yükle." if ai_is_configured() and not ai_powered and not ad_kesin_mi() else "")
             ),
         }
@@ -444,7 +476,7 @@ def api_refresh_ai_suggestions():
         return jsonify(
             {
                 "ok": False,
-                "message": "Yapay zeka sağlayıcısı bağlı değil veya yanıt alınamadı. 1. sekmeden ya da Ayarlar'dan ücretsiz Gemini/Groq/Ollama ekleyebilirsin.",
+                "message": "Yapay zeka sağlayıcısı bağlı değil veya yanıt alınamadı. \"Bağlantılar ve ayarlar\" sayfasından ücretsiz Gemini/Groq/Ollama ekleyebilirsin.",
             }
         )
     saved = save_profile({"ai_cv_suggestions": sugs, "ai_cv_powered": True})
@@ -710,9 +742,11 @@ def api_update_opportunity(opp_id: int):
         # Giden mail, alıcı ve tarih değişmez; yalnız durum ve not
         payload = {k: v for k, v in payload.items() if k in ("status", "notes")}
         if payload.get("status") in ("yeni", "taslak"):
-            return jsonify({"ok": False, "message": "Başvuruyu geri almak için Başvurularım sekmesindeki Geri al düğmesini kullan."}), 409
+            return jsonify({"ok": False, "message": "Başvuruyu geri almak için Başvurularım sayfasındaki Geri al düğmesini kullan."}), 409
         if payload.get("status") == "takip_gonderildi":
             payload["followup_sent_at"] = datetime.now().isoformat(timespec="seconds")
+        if "status" in payload:
+            payload["durum_at"] = datetime.now().isoformat(timespec="seconds")
     elif opp and basvuruldu_mu({**opp, **payload}):
         payload.setdefault("sent_at", datetime.now().isoformat(timespec="seconds"))
         payload.setdefault("basvuru_yolu", "mail")
@@ -834,7 +868,10 @@ def api_prepare_draft(opp_id: int):
     cv_choice = payload.get("cv_choice", "auto")
     lang = payload.get("lang", "auto")
 
-    draft = draft_application_email(alana_gore_profil(profile, opp.get("custom_cv_path") or ""), opp, is_followup=is_followup, lang=lang)
+    if payload.get("subject") and payload.get("body"):
+        draft = {"subject": "", "body": "", "lang": lang if lang != "auto" else "tr"}  # metin kullanıcının; boşuna yeniden yazdırma
+    else:
+        draft = draft_application_email(alana_gore_profil(profile, opp.get("custom_cv_path") or ""), opp, is_followup=is_followup, lang=lang)
     subject = (payload.get("subject") or draft["subject"]).strip()
     body = (payload.get("body") or draft["body"]).strip()
     to_email = (payload.get("to_email") or opp.get("selected_email") or "").strip()
@@ -899,6 +936,8 @@ def api_send_opportunity(opp_id: int):
     if not opp:
         return jsonify({"ok": False, "message": "Kayıt bulunamadı."}), 404
     payload = request.get_json(silent=True) or {}
+    if payload.get("onay") is not True:
+        return jsonify({"ok": False, "message": "Mail gönderilmedi. Önce Başvur sayfasında alıcıyı ve CV'yi görüp onaylaman gerekiyor."}), 400
     profile = load_profile()
 
     to_email = (payload.get("to_email") or opp.get("selected_email") or "").strip()
@@ -906,6 +945,8 @@ def api_send_opportunity(opp_id: int):
     body = (payload.get("body") or opp.get("draft_body") or "").strip()
     is_followup = bool(payload.get("is_followup"))
     force_resend = bool(payload.get("force_resend"))
+    if is_followup and not basvuruldu_mu(opp):
+        return jsonify({"ok": False, "message": "Hatırlatma yalnız başvurduğun yere gönderilir."}), 400
     if not is_followup and not force_resend and (kilit := _basvuru_kilidi(opp)):
         return kilit
     cv_choice = payload.get("cv_choice", "auto")
@@ -927,11 +968,6 @@ def api_send_opportunity(opp_id: int):
     )
     updated = get_opportunity(opp_id)
     return jsonify({**result, "opportunity": updated})
-
-
-@app.post("/api/tracker/check-replies")
-def api_check_replies():
-    return jsonify(check_imap_replies())
 
 
 # ----------------- BAŞVURULARIM -----------------
@@ -982,7 +1018,7 @@ def api_undo_applied(opp_id: int):
     opp = undo_applied(opp_id)
     if not opp:
         return jsonify({"ok": False, "message": "Bu kayıt geri alınamaz; mail gerçekten gitmiş ya da başvuru yok."}), 409
-    return jsonify({"ok": True, "message": f"{opp['company_name']} yeniden radara taşındı.", "opportunity": opp})
+    return jsonify({"ok": True, "message": f"{opp['company_name']} yeniden İlanlar sayfasına taşındı.", "opportunity": opp})
 
 
 @app.post("/api/applications/manual")
@@ -1007,7 +1043,8 @@ def api_manual_application():
 def api_sync_applications():
     giden, gelen = sync_sent_from_mailbox(), check_imap_replies()
     hatalar = [s["message"] for s in (giden, gelen) if not s["ok"]]
-    mesaj = " ".join(hatalar) if hatalar else (f"Gmail'den gönderdiğin {len(giden['found'])} başvuru eklendi. " if giden["found"] else "") + gelen["message"]
+    adlar = ", ".join(get_opportunity(i)["company_name"] for i in giden["found"])
+    mesaj = " ".join(hatalar) if hatalar else (f"Gönderilenler: {len(giden['found'])} başvuru eklendi ({adlar}). " if adlar else "Gönderilenler: yeni başvuru yok. ") + gelen["message"]
     return jsonify({"ok": not hatalar, "message": mesaj, "changed": len(giden["found"]) + gelen["matched"] + gelen.get("auto", 0)})
 
 

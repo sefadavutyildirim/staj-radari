@@ -449,7 +449,7 @@ def dene_ai() -> dict[str, Any]:
     for model in _modeller(cfg):
         try:
             if _cagir(cfg, model, "Yalnız 'tamam' yaz.", "Kısa cevap ver.", 25):
-                ek = "" if ai_gonderebilir() else " Kullanmaya başlamak için 2. sekmede adını ve soyadını yazıp kaydet. O zamana kadar hiçbir metin gönderilmez."
+                ek = "" if ai_gonderebilir() else " Kullanmaya başlamak için \"Bilgilerim ve CV'lerim\" sayfasında adını ve soyadını yazıp kaydet. O zamana kadar hiçbir metin gönderilmez."
                 return {"ok": True, "model": model, "message": f"Yapay zeka bağlandı ve cevap verdi.{ek}"}
         except Exception as exc:
             kod, hata = _durum_kodu(exc), exc
@@ -460,7 +460,7 @@ def dene_ai() -> dict[str, Any]:
     elif kod == 429:
         mesaj = "Anahtar doğru ama kullanım hakkın şu an dolu. Biraz sonra ya da yarın yeniden dene."
     elif kod in (404, 410):
-        mesaj = "Anahtar çalışıyor ama seçili model artık yok. 6. sekmede Modelleri Getir'e basıp başka model seç."
+        mesaj = "Anahtar çalışıyor ama seçili model artık yok. Aşağıdaki Ayarlar bölümünde Modelleri getir'e basıp başka model seç."
     elif isinstance(hata, requests.RequestException) and not kod:
         mesaj = "Yapay zekaya ulaşılamadı. İnternetini kontrol et" + ("; Ollama açık mı bak." if cfg.get("ai_provider") == "ollama" else ".")
     else:

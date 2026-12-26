@@ -1,8 +1,9 @@
-"""Rehber, alan CV'leri, başvuru listesi ve gizlilik sözlerinin sınamaları."""
+"""Sayfalar, alan CV'leri, başvuru listesi ve gizlilik sözlerinin sınamaları."""
 from __future__ import annotations
 
 import io
 import json
+import re
 import smtplib
 import unittest
 from unittest.mock import MagicMock, patch
@@ -302,9 +303,83 @@ class ListeTest(Temel):
         alan_cv.listeyi_hazirla()
         self.assertEqual(db.get_opportunity(o["id"])["custom_cv_path"], diger)
 
-    def test_sayfalar_acilir(self) -> None:
-        for yol in ("/", "/rehber", "/basvuru"):
-            self.assertEqual(self.istemci.get(yol).status_code, 200)
+
+
+class SiteTest(Temel):
+    def _yer(self, ad: str, **alan) -> dict:
+        o, _ = db.upsert_opportunity({"company_name": ad, "title": "Veri Stajyeri", "source": "elle", "url": f"https://{ad.lower()}.example/ilan"})
+        return db.update_opportunity(o["id"], alan) if alan else o
+
+    def test_sekiz_sayfa_ayni_menuyu_tasir(self) -> None:
+        import app as app_mod
+
+        self.assertEqual([m["adres"] for m in app_mod.MENU], ["/", "/cv", "/profil", "/ilanlar", "/basvuru", "/basvurularim", "/baglantilar", "/tanitim"])
+        for m in app_mod.MENU:
+            yanit = self.istemci.get(m["adres"])
+            self.assertEqual(yanit.status_code, 200, m["adres"])
+            html = yanit.get_data(as_text=True)
+            menu = html[html.index('<nav class="nav"'):html.index("</nav>")]
+            self.assertEqual(re.findall(r'href="([^"]+)"', menu), [x["adres"] for x in app_mod.MENU])
+            self.assertEqual(re.findall(r'data-tab="(\w+)" aria-current="page"', menu), [m["kod"]])
+            self.assertEqual(html.count("<h1"), html.count('class="tab-panel') or 1)
+            self.assertNotRegex(html, r"\d\. ?[Ss]ekme")
+
+    def test_tanitim_dosyalari_ve_eski_rehber(self) -> None:
+        yanit = self.istemci.get("/rehber")
+        self.assertEqual((yanit.status_code, yanit.headers["Location"]), (302, "/tanitim"))
+        for yol, kod in (("gorsel/masa.webp", 200), ("yazi/sg-latin.woff2", 200), ("gorsel/../index.html", 404), ("gorsel/%2e%2e/%2e%2e/app.py", 404), ("data/profil.json", 404)):
+            yanit = self.istemci.get(f"/tanitim/{yol}")
+            self.assertEqual(yanit.status_code, kod, yol)
+            yanit.close()
+
+    def test_onaysiz_mail_gitmez(self) -> None:
+        config.save_settings({"smtp_user": "ogrenci@example.com", "smtp_password": "deneme"})
+        yeni = self._yer("Yeni", selected_email="ik@yeni.example")
+        giden = self._yer("Giden", status="gonderildi", sent_at="2026-12-01T10:00:00", basvuru_yolu="mail", selected_email="ik@giden.example")
+        veri = {"to_email": "ik@yeni.example", "subject": "Konu", "body": "Metin"}
+        with patch.object(mailer, "_smtp_deliver") as gonder:
+            for ek in ({}, {"onay": "evet"}, {"onay": 1}, {"is_followup": True}, {"force_resend": True}):
+                self.assertEqual(self.istemci.post(f"/api/opportunities/{yeni['id']}/send", json={**veri, **ek}).status_code, 400)
+            self.assertEqual(self.istemci.post(f"/api/opportunities/{giden['id']}/send", json={**veri, "is_followup": True}).status_code, 400)
+            # Hatırlatma, başvurulmamış yere onayla da gitmez
+            self.assertEqual(self.istemci.post(f"/api/opportunities/{yeni['id']}/send", json={**veri, "is_followup": True, "onay": True}).status_code, 400)
+            gonder.assert_not_called()
+            self.assertTrue(self.istemci.post(f"/api/opportunities/{yeni['id']}/send", json={**veri, "onay": True}).get_json()["ok"])
+            gonder.assert_called_once()
+
+    def test_tek_yer_genel_cv_ile_eklenir(self) -> None:
+        secilen, diger = self._yer("Secilen", selected_email="ik@secilen.example"), self._yer("Diger")
+        self.assertFalse(self.istemci.post("/api/basvuru/hazirla", json={"id": 9999}).get_json()["ok"])
+        yanit = self.istemci.post("/api/basvuru/hazirla", json={"id": secilen["id"]}).get_json()
+        self.assertEqual((yanit["ok"], yanit["count"]), (True, 1))
+        o = db.get_opportunity(secilen["id"])
+        genel = config.load_profile()["master_cv_pdf"]
+        self.assertTrue(genel and o["custom_cv_path"] == genel and (config.CV_DIR / genel).exists())
+        self.assertTrue(o["draft_subject"] and o["draft_body"])
+        self.assertFalse(db.get_opportunity(diger["id"])["basvuru"])
+        liste = self.istemci.get("/api/basvuru").get_json()
+        self.assertIn(genel, liste["cvs"])
+        self.assertEqual([x["id"] for x in liste["items"]], [secilen["id"]])
+
+    def test_tek_yer_ekleme_elle_yazilana_dokunmaz(self) -> None:
+        elle = self._yer("Elle", basvuru={"puan": [40, 20, 20, 5]}, draft_subject="Benim konum", draft_body="Elle yazdım")
+        giden = self._yer("Giden", status="gonderildi", sent_at="2026-12-20T10:00:00", draft_body="Gitti")
+        yazili = self._yer("Yazili", status="taslak", draft_subject="Konum", draft_body="Düzelttim")
+        for o in (elle, giden):
+            self.assertEqual(self.istemci.post("/api/basvuru/hazirla", json={"id": o["id"]}).get_json()["count"], 0)
+            self.assertEqual(db.get_opportunity(o["id"]), o)
+        self.istemci.post("/api/basvuru/hazirla", json={"id": yazili["id"]})
+        o = db.get_opportunity(yazili["id"])
+        self.assertEqual((o["draft_subject"], o["draft_body"], o["status"]), ("Konum", "Düzelttim", "taslak"))
+        self.assertTrue(o["basvuru"])
+
+    def test_toplam_iki_ekranda_ayni(self) -> None:
+        for i, (durum, tarih) in enumerate((("gonderildi", "2026-12-25T10:00:00"), ("red", "2026-12-02T10:00:00"), ("red", ""), ("mulakat", "2026-12-03T10:00:00"), ("yeni", ""))):
+            self._yer(f"Yer{i}", status=durum, sent_at=tarih)
+        stats = self.istemci.get("/api/bootstrap").get_json()["stats"]
+        items = self.istemci.get("/api/applications").get_json()["items"]
+        self.assertEqual((stats["sent_total"], len(items)), (3, 3))
+        self.assertEqual(stats["replies"], 2)
 
 
 if __name__ == "__main__":

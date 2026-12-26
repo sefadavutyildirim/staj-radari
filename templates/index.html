@@ -1,135 +1,105 @@
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staj Radarı - Staj &amp; İş Başvuru Merkezi</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">SR</div>
-        <div>
-          <div class="brand-name">Staj Radarı</div>
-          <div class="brand-sub">Yerel Başvuru &amp; Takip</div>
-        </div>
-      </div>
-
-      <nav class="nav">
-        <a class="nav-btn" href="/rehber">Başlangıç rehberi</a>
-        <button class="nav-btn active" data-tab="cv-upload">1. Özgeçmiş (CV) Yükle</button>
-        <button class="nav-btn" data-tab="profile">2. Profil &amp; AI Önerileri</button>
-        <button class="nav-btn" data-tab="radar">3. İlan &amp; Şirket Radarı</button>
-        <a class="nav-btn nav-alt" href="/basvuru">Başvuru sayfası</a>
-        <button class="nav-btn" data-tab="applications">4. Başvurularım</button>
-        <button class="nav-btn" data-tab="dashboard">5. Özet &amp; 7 Günlük Sprint</button>
-        <button class="nav-btn" data-tab="settings">6. Gönderim &amp; Paylaşım</button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div class="pill-status" id="sidebarProfileBadge">CV bekleniyor</div>
-        <div class="pill-sub" id="sidebarAiBadge">Motor: Dahili (Ücretsiz)</div>
-        <div class="pill-sub" id="sidebarLimitInfo">Bugün gönderilen: 0 / 25</div>
-      </div>
-    </aside>
-
-    <main class="main-content">
-      <div id="toast" class="toast hidden"></div>
-
-      <!-- 1. ÖZGEÇMİŞ (CV) YÜKLEME SEKMESİ -->
-      <section class="tab-panel active" id="tab-cv-upload">
+{% extends 'temel.html' %}
+{% block icerik %}
+      <section class="tab-panel{{ ' active' if sayfa == 'ozet' }}" id="tab-ozet">
         <header class="page-head">
           <div>
-            <h1>1. Özgeçmişini (CV) Yükle ve Başla</h1>
-            <p class="muted">Mevcut CV'ni yüklediğinde bilgilerin 2. sekmeye otomatik aktarılır, adını orada kendin yazarsın; yapay zeka (veya dahili denetçi) güncellenecek yerleri anında önerir.</p>
+            <h1>Özet</h1>
+            <p class="muted" id="ozetSatiri">Yükleniyor...</p>
           </div>
-          <button class="btn btn-outline" onclick="switchTab('profile')">Mevcut CV'm Yok, Sıfırdan Oluştur &rarr;</button>
+          <div class="head-actions">
+            <button class="btn btn-outline" id="btnCheckReplies">Mail kutumdan güncelle</button>
+            <a class="btn btn-outline" href="/api/export/csv">Excel'e aktar</a>
+          </div>
         </header>
+
+        <div class="siradaki" id="siradaki" aria-live="polite">
+          <div>
+            <p class="siradaki-ust">Sıradaki işin</p>
+            <h2 id="siradakiBaslik">&nbsp;</h2>
+            <p id="siradakiMetin">&nbsp;</p>
+          </div>
+          <a class="btn btn-acik" id="siradakiDugme" href="/cv">Başla</a>
+        </div>
+
+        <div class="stats-grid">
+          <a class="stat-card" href="/ilanlar" data-tab="ilanlar"><span class="stat-label">Bulunan yer</span><strong id="stTotal">0</strong></a>
+          <a class="stat-card" href="/basvuru"><span class="stat-label">Gönderilmeyi bekleyen</span><strong id="stBekleyen">0</strong></a>
+          <a class="stat-card accent" href="/basvurularim" data-tab="basvurularim"><span class="stat-label">Yaptığın başvuru</span><strong id="stSent">0</strong></a>
+          <a class="stat-card warn" href="/basvurularim?durum=takip_gerekli" data-tab="basvurularim"><span class="stat-label">Hatırlatma zamanı gelen</span><strong id="stFollowup">0</strong></a>
+          <a class="stat-card success" href="/basvurularim?durum=yanit" data-tab="basvurularim"><span class="stat-label">Yanıt gelen</span><strong id="stReplies">0</strong></a>
+        </div>
 
         <div class="two-col">
           <div class="card">
-            <h3>Mevcut CV Dosyanı Yükle</h3>
-            <p class="muted small">Desteklenen biçimler: <strong>PDF, Word (.docx), TXT, MD</strong>. Dosyan bilgisayarında kalır. Yapay zeka bağlarsan yalnız metni gider; adın, telefonun ve mail adresin önce çıkarılır. <a href="/rehber">Bilgilerin nereye gidiyor?</a></p>
+            <h2>Yanıt gelenler</h2>
+            <div id="ozetYanit" class="ozet-liste"></div>
+          </div>
+          <div class="card">
+            <h2>Hatırlatma yazılacaklar</h2>
+            <div id="ozetTakip" class="ozet-liste"></div>
+          </div>
+        </div>
 
+        <div class="card mt-16 hedef">
+          <h2>Başvuru hedefin</h2>
+          <div class="progress-bar"><div class="progress-fill" id="sprintProgressFill" style="width:0%"></div></div>
+          <span class="small" id="sprintProgressText">0 / 50</span>
+        </div>
+
+        <h2 class="ara-baslik">Bütün sayfalar</h2>
+        <div class="sayfa-kartlari">
+          {%- for m in menu if m.kod != 'ozet' %}
+          <a href="{{ m.adres }}" data-tab="{{ m.kod }}"><strong>{{ m.ad }}</strong><span>{{ m.aciklama }}</span></a>
+          {%- endfor %}
+        </div>
+      </section>
+
+      <section class="tab-panel{{ ' active' if sayfa == 'cv' }}" id="tab-cv">
+        <header class="page-head">
+          <div>
+            <h1>CV yükle</h1>
+            <p class="muted">CV'ni ver, program bilgilerini okuyup forma yazsın. Hazır CV'n yoksa formu elle doldur, CV'ni program çıkarsın.</p>
+          </div>
+          <a class="btn btn-outline" href="/profil" data-tab="profil">CV'm yok, formu dolduracağım</a>
+        </header>
+
+        <div class="two-col genis-sol">
+          <div class="card">
+            <h2>CV dosyan</h2>
             <label class="dropzone" id="cvDropzone" for="cvFileInput">
-              <div class="dropzone-icon">📄</div>
-              <div class="dropzone-title" id="dropzoneTitle">CV dosyanı buraya sürükle bırak veya seçmek için tıkla</div>
-              <div class="dropzone-sub">PDF veya Word (.docx) önerilir</div>
-              <input type="file" id="cvFileInput" accept=".pdf,.docx,.txt,.md" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
+              <span class="dropzone-title" id="dropzoneTitle">CV dosyanı buraya sürükle ya da seçmek için tıkla</span>
+              <span class="dropzone-sub">PDF, Word (.docx), TXT ya da MD</span>
+              <input type="file" id="cvFileInput" accept=".pdf,.docx,.txt,.md">
             </label>
-
             <div class="row-gap mt-12 wrap">
-              <button class="btn btn-primary" id="btnUploadCv">CV'yi Yükle, Bilgileri Çıkar ve Önerileri Hazırla</button>
-              <span class="small muted" id="uploadProgressText"></span>
+              <button class="btn btn-primary" id="btnUploadCv">CV'yi yükle</button>
+              <span class="small muted" id="uploadProgressText" role="status"></span>
             </div>
-
             <div id="uploadedCvInfo" class="info-box small mt-12 hidden"></div>
-
-            <hr class="sep">
-            <h3>Nasıl Çalışır?</h3>
-            <ol class="sprint-steps">
-              <li>CV dosyanı yükle; okul, bölüm, yetkinlik, proje ve deneyimlerin <strong>2. sekmeye otomatik dolsun</strong>.</li>
-              <li>2. sekmede yapay zekanın çıkardığı CV iyileştirme önerilerini gözden geçir, istediklerini onayla ve <strong>güncel PDF CV'ni</strong> üret.</li>
-              <li>3. sekmeden LinkedIn ve İstanbul Teknopark şirketlerini tara, İK e-postalarını bulup başvurunu gönder.</li>
-            </ol>
           </div>
 
-          <div class="card form-stack">
-            <h3>Yapay Zeka (AI) Hızlı Bağlantı</h3>
-            <p class="muted small">
-              İsteğe bağlıdır: Ücretsiz bir <strong>Gemini</strong> veya <strong>Groq</strong> anahtarı (ya da yerel Ollama) girersen, CV ayrıştırma ve iyileştirme önerileri yapay zeka tarafından çok daha derin yapılır. Boş bırakırsan dahili Türkçe ayrıştırıcı ile ücretsiz çalışır.
-            </p>
-            <div class="status-banner" id="quickAiStatus">Durum: Dahili ücretsiz motor aktif</div>
-
-            <label>Yapay Zeka Sağlayıcısı
-              <select id="quickAiProvider">
-                <option value="none">Kapalı (Ücretsiz Dahili Motor)</option>
-                <option value="gemini">Google Gemini API (Ücretsiz Katman)</option>
-                <option value="groq">Groq API (Ücretsiz Katman)</option>
-                <option value="openai">OpenAI API</option>
-                <option value="ollama">Yerel Ollama (Ücretsiz, Offline)</option>
-              </select>
-            </label>
-            <label>API Anahtarı <span id="quickAiKeyBadge" class="small muted"></span>
-              <input type="password" id="quickAiKey" placeholder="Anahtarın varsa buraya yapıştır">
-            </label>
-            <label>Model Seçimi <span id="quickModelHint" class="small muted"></span>
-              <div class="row-gap">
-                <select id="quickAiModelSelect"></select>
-                <button type="button" class="btn btn-sm btn-outline" id="btnQuickFetchModels">Modelleri Getir</button>
-              </div>
-            </label>
-            <div class="row-gap">
-              <button type="button" class="btn btn-secondary" id="btnQuickSaveAi">Yapay Zekayı Kaydet</button>
-            </div>
-
-            <div class="info-box small">
-              <strong>Tek Tıkla Ücretsiz API Anahtarı Al:</strong>
-              <div class="row-gap wrap mt-8">
-                <a class="btn btn-sm btn-outline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini Anahtarı Al (Ücretsiz)</a>
-                <a class="btn btn-sm btn-outline" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Anahtarı Al (Ücretsiz)</a>
-                <a class="btn btn-sm btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Anahtarı</a>
-                <a class="btn btn-sm btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndir (Offline)</a>
-              </div>
-              <p class="small" style="margin:8px 0 0"><a href="/rehber#adim-ai"><strong>Adım adım anlatım</strong></a></p>
-              <p class="small" style="margin:8px 0 0">Google/Groq hesabınla giriş yap &rarr; <em>Create API Key</em>'e tıkla &rarr; anahtarı yukarı yapıştırıp Kaydet'e bas.</p>
-            </div>
+          <div class="card">
+            <h2>Yükleyince ne olur?</h2>
+            <ol class="sprint-steps">
+              <li>Okulun, projelerin ve bildiğin araçlar <a href="/profil" data-tab="profil">Bilgilerim ve CV'lerim</a> sayfasındaki forma yazılır.</li>
+              <li>Orada adını yazar, yanlış okunan yeri düzeltir, kaydedersin.</li>
+              <li>Program CV'nde güçlendirilecek yerleri gösterir, istersen her alan için ayrı CV çıkarır.</li>
+            </ol>
+            <p class="small muted mt-12">Dosyan bu bilgisayarda kalır. Yapay zeka bağlarsan yalnız metni gider; adın, telefonun ve mail adresin önce çıkarılır. <a href="/tanitim#bilgilerin">Bilgilerin nereye gidiyor?</a></p>
           </div>
         </div>
       </section>
 
-      <!-- 2. OTOMATİK PROFİL & YAPAY ZEKA ÖNERİLERİ SEKMESİ -->
-      <section class="tab-panel" id="tab-profile">
+      <section class="tab-panel{{ ' active' if sayfa == 'profil' }}" id="tab-profil">
         <header class="page-head">
           <div>
-            <h1>2. Profilim &amp; Yapay Zeka CV Önerileri</h1>
-            <p class="muted">CV'nden çıkarılan bilgiler aşağıda otomatik dolu gelir. Önce önerileri onayla, eksikleri tamamla ve güncel PDF CV'ni üret.</p>
+            <h1>Bilgilerim ve CV'lerim</h1>
+            <p class="muted">CV'nden okunan bilgiler aşağıdaki formda. Eksiği tamamla, kaydet, sonra CV'lerini çıkar.</p>
           </div>
           <div class="head-actions">
-            <button class="btn btn-outline" id="btnGenMasterCv">Genel PDF CV Üret</button>
-            <button class="btn btn-primary" id="btnSaveProfileTop">Profili Kaydet</button>
+            <button class="btn btn-outline" id="btnGenMasterCv">Genel CV çıkar</button>
+            <button class="btn btn-primary" id="btnSaveProfileTop">Kaydet</button>
           </div>
         </header>
 
@@ -137,8 +107,8 @@
         <div class="card mb-16">
           <div class="audit-head wrap">
             <div>
-              <h3 style="margin:0">Yapay Zeka CV Denetim Raporu &amp; Güncelleme Önerileri</h3>
-              <p class="small muted" style="margin:2px 0 0" id="cvAuditSubtitle">Yüklediğin CV incelenerek güncellenecek yerler aşağıda listelenir.</p>
+              <h2 style="margin:0">CV'n için öneriler</h2>
+              <p class="small muted" style="margin:2px 0 0" id="cvAuditSubtitle">İstediklerini işaretli bırak, uygula, güncel CV'ni indir.</p>
             </div>
             <div class="row-gap wrap">
               <span class="badge source" id="cvEngineModeBadge">Dahili Motor</span>
@@ -151,18 +121,18 @@
 
           <div class="row-between mt-12 wrap">
             <div class="row-gap wrap">
-              <button class="btn btn-primary" id="btnApplySuggestions">Onayladıklarımı Uygula ve Güncel PDF CV Üret</button>
-              <button class="btn btn-outline" id="btnRefreshAiSug">Yapay Zeka ile Önerileri Yenile</button>
+              <button class="btn btn-primary" id="btnApplySuggestions">İşaretlileri uygula ve CV'yi çıkar</button>
+              <button class="btn btn-outline" id="btnRefreshAiSug">Yapay zeka önerileri yenilesin</button>
             </div>
             <div id="masterCvBox" class="row-gap wrap"></div>
           </div>
-          <p class="small muted mt-8">İpucu: İstersen bu tek genel CV'yi kullan, istersen <strong>3. İlan &amp; Şirket Radarı</strong> sekmesinde her farklı şirket için tek tıkla <em>Pozisyona Özel CV Üret</em>.</p>
+          <p class="small muted mt-8">Tek bir ilana özel CV istersen <a href="/ilanlar" data-tab="ilanlar">İlanlar</a> sayfasında o ilanın "Bu ilana özel CV" düğmesine bas.</p>
         </div>
 
         <!-- ALANA GÖRE AYRI CV'LER -->
-        <div class="card mb-16 form-stack" id="alanCvCard">
+        <div class="card mb-16 form-stack" id="alanlar">
           <div>
-            <h3 style="margin:0">Alanlarına göre ayrı CV'ler</h3>
+            <h2 style="margin:0">Alanlarına göre ayrı CV'ler</h2>
             <p class="small muted" style="margin:2px 0 0">Her alan için, o alana uyan proje ve araçların başa geldiği ayrı bir CV çıkar. CV'nde olmayan bir şey eklenmez.</p>
           </div>
           <label>Alanlar (virgülle ayır, en çok 5)
@@ -179,13 +149,13 @@
         <div class="card mb-16 form-stack">
           <div class="row-between wrap">
             <div>
-              <h3 style="margin:0">Yapay Zekaya Özel Notların, Fikirlerin ve Arama Kuralların</h3>
-              <p class="small muted" style="margin:2px 0 0">API tanımladıysan buraya kendi düşüncelerini doğrudan yazabilirsin: hangi ilanlarda ne olsun, ne olmasın, hangi illerde nasıl öncelik verilsin. Yapay zeka CV önerilerini, ilan puanlarını ve başvuru e-postalarını bu kurallara göre şekillendirir.</p>
+              <h2 style="margin:0">Yapay zekaya notların</h2>
+              <p class="small muted" style="margin:2px 0 0">Yapay zeka bağlıysa buraya istediklerini kendi cümlelerinle yaz: hangi ilanlar öne çıksın, hangileri hiç gelmesin. İlanları buna göre yeniden puanlar.</p>
             </div>
           </div>
           <textarea id="aiInstructionsInput" rows="4" placeholder="Örn: Veri analizi ve yapay zeka otomasyonu ilanları öne çıksın ama saf Frontend veya çağrı merkezi ilanları olmasın. İstanbul Anadolu Yakası ve Kocaeli yüz yüze olabilir, Ankara ve İzmir sadece uzaktan olursa yüksek puan ver. Başvuru e-postalarımda kısa ve proje odaklı bir dil kullan."></textarea>
           <div class="row-gap wrap">
-            <button type="button" class="btn btn-primary" id="btnApplyAiInstructions">Kuralları Kaydet ve Yapay Zekayla Uygula</button>
+            <button type="button" class="btn btn-primary" id="btnApplyAiInstructions">Notu kaydet ve uygula</button>
             <span class="small muted" id="aiInstructionsStatus"></span>
           </div>
           <div id="aiCustomReplyBox" class="ai-note hidden"></div>
@@ -194,8 +164,8 @@
         <!-- ALT KART: CV'DEN OTOMATİK DOLAN PROFİL FORMU -->
         <form id="profileForm" class="card form-stack">
           <div class="row-between wrap">
-            <h3 style="margin:0">CV'den Yüklenen Bilgiler &amp; Staj Şartların</h3>
-            <span class="small muted">Eksik veya düzeltmek istediğin alanları düzenleyip kaydedebilirsin.</span>
+            <h2 style="margin:0">Bilgilerin ve staj şartların</h2>
+            <span class="small muted">Yıldızlı yerler gerekli.</span>
           </div>
 
           <div class="form-grid">
@@ -319,117 +289,94 @@
           </div>
 
           <div class="form-actions row-gap wrap">
-            <button type="submit" class="btn btn-primary">Profili Kaydet ve İlanları Puanla</button>
-            <button type="button" class="btn btn-secondary" onclick="switchTab('radar')">3. İlan &amp; Şirket Radarına Geç &rarr;</button>
+            <button type="submit" class="btn btn-primary">Kaydet ve ilanları yeniden puanla</button>
+            <a class="btn btn-outline" href="/ilanlar" data-tab="ilanlar">İlanlara geç</a>
           </div>
         </form>
       </section>
 
-      <!-- 3. İLAN & ŞİRKET RADARI -->
-      <section class="tab-panel" id="tab-radar">
+      <section class="tab-panel{{ ' active' if sayfa == 'ilanlar' }}" id="tab-ilanlar">
         <header class="page-head">
           <div>
-            <h1>3. İlan &amp; Şirket Radarı</h1>
-            <p class="muted">Ücretsiz canlı tarama yap, ilanı açan şirketin İK / info e-postasını çıkar, pozisyona özel CV üret ve başvurunu yönet.</p>
-          </div>
-          <div class="head-actions">
-            <button class="btn btn-secondary" id="btnBatchEmails">E-Postası Eksik Şirketleri Tara</button>
-            <button class="btn btn-primary" id="btnBasvuruHazirla">Başvuru sayfamı hazırla</button>
+            <h1>İlanlar</h1>
+            <p class="muted">Tara, beğendiğin yerde "Başvur"a bas. Mailin ve CV'n hazır açılır.</p>
           </div>
         </header>
 
-        <div class="two-col">
-          <div class="card">
-            <h3>Ücretsiz Canlı İlan &amp; Teknopark Taraması</h3>
-            <div class="form-grid">
-              <label>Arama Kelimesi (boşsa profildeki roller)
-                <input type="text" id="scanKeyword" placeholder="Örn: veri analisti stajyer, yazılım staj">
-              </label>
-              <label>Şehir (boşsa profildeki seçili iller)
-                <input type="text" id="scanCity" placeholder="Boş bırakılırsa seçili illerin taranır">
-              </label>
+        <div class="card tara">
+          <form id="taraForm" class="tara-satir">
+            <label>Pozisyon<input type="text" id="scanKeyword" placeholder="Boşsa formundaki pozisyonlar"></label>
+            <label>Şehir<input type="text" id="scanCity" placeholder="Boşsa formundaki iller"></label>
+            <button class="btn btn-primary" id="btnRunScan">İlanları tara</button>
+          </form>
+          <p class="small muted" id="scanStatusText" role="status"></p>
+          <details class="tara-ek">
+            <summary>Nerelerde aransın?</summary>
+            <div class="check-row" id="scanSources">
+              <label><input type="checkbox" value="linkedin" checked> LinkedIn</label>
+              <label><input type="checkbox" value="teknopark" checked> Teknopark ve teknoloji şirketleri</label>
+              <label><input type="checkbox" value="youth_tech" checked> Youthall ve Techcareer</label>
+              <label><input type="checkbox" value="web" checked> Eleman.net ve Yenibiriş</label>
+              <label><input type="checkbox" value="global_boards" checked> Indeed ve uzaktan ilanlar</label>
             </div>
-            <div class="check-row mt-8" id="scanSources">
-              <label><input type="checkbox" value="linkedin" checked> LinkedIn (Canlı)</label>
-              <label><input type="checkbox" value="teknopark" checked> Teknopark &amp; İstanbul Teknoloji Şirketleri (Doğrudan İK)</label>
-              <label><input type="checkbox" value="youth_tech" checked> Youthall &amp; Techcareer (Canlı Genç Yetenek / Teknoloji)</label>
-              <label><input type="checkbox" value="web" checked> Eleman.net &amp; Yenibiriş (Canlı Türkiye İlanları)</label>
-              <label><input type="checkbox" value="global_boards" checked> Indeed / Uzaktan Global</label>
-            </div>
-            <div class="mt-12">
-              <button class="btn btn-primary" id="btnRunScan">Tara ve Profilime Göre Puanla</button>
-              <span class="small muted ml-8" id="scanStatusText"></span>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>Manuel İlan veya Şirket Ekle</h3>
-            <div class="form-grid">
-              <label>Şirket Adı<input type="text" id="manCompany" placeholder="Örn: ABC Teknoloji"></label>
-              <label>Pozisyon<input type="text" id="manTitle" placeholder="Örn: Bahar Dönemi Stajyeri"></label>
-              <label>İlan veya Şirket Web Linki<input type="url" id="manUrl" placeholder="https://..."></label>
-              <label>Bilinen E-Posta (varsa)<input type="email" id="manEmail" placeholder="ik@sirket.com"></label>
-            </div>
-            <div class="row-between mt-8">
-              <label class="checkbox-inline"><input type="checkbox" id="manAutoEmail" checked> Eklerken şirketin İK / info e-postasını otomatik bul</label>
-              <button class="btn btn-secondary" id="btnAddManual">+ Ekle</button>
-            </div>
-          </div>
+          </details>
+          <details class="tara-ek">
+            <summary>Bildiğim bir yeri kendim ekleyeyim</summary>
+            <form id="ekleForm">
+              <div class="form-grid">
+                <label>Şirket adı<input type="text" id="manCompany" required></label>
+                <label>Pozisyon<input type="text" id="manTitle" placeholder="Örn: Bahar Dönemi Stajyeri"></label>
+                <label>İlan ya da şirket adresi<input type="url" id="manUrl" placeholder="https://..."></label>
+                <label>Mail adresi (biliyorsan)<input type="email" id="manEmail" placeholder="ik@sirket.com"></label>
+              </div>
+              <div class="row-between mt-8">
+                <label class="checkbox-inline"><input type="checkbox" id="manAutoEmail" checked> Mail adresini de ara</label>
+                <button class="btn btn-secondary" id="btnAddManual">Ekle</button>
+              </div>
+            </form>
+          </details>
         </div>
 
-        <div class="toolbar-stack card mt-16">
-          <div class="toolbar-row">
-            <div class="filter-tabs" id="statusFilterTabs">
-              <button class="chip-btn active" data-status="basvurulmamis">Başvurulmayanlar</button>
-              <button class="chip-btn" data-status="yeni">Yeni</button>
-              <button class="chip-btn" data-status="taslak">Taslak Hazır</button>
-              <button class="chip-btn" data-status="tumu">Tümü</button>
-            </div>
-            <input type="search" id="radarSearch" class="search-input" placeholder="Şirket, pozisyon veya e-posta ara...">
-          </div>
-          <div class="toolbar-row source-row">
-            <span class="small muted" style="font-weight:600">Kaynak:</span>
-            <div class="filter-tabs" id="sourceFilterTabs">
-              <button class="chip-btn active" data-source="tumu">Tüm Kaynaklar</button>
-              <button class="chip-btn" data-source="linkedin">LinkedIn</button>
-              <button class="chip-btn" data-source="teknopark">Teknopark (Doğrudan İK)</button>
-              <button class="chip-btn" data-source="youthall">Youthall</button>
-              <button class="chip-btn" data-source="techcareer">Techcareer</button>
-              <button class="chip-btn" data-source="eleman.net">Eleman.net</button>
-              <button class="chip-btn" data-source="yenibiris">Yenibiriş</button>
-              <button class="chip-btn" data-source="global">Indeed / Global</button>
-              <button class="chip-btn" data-source="manuel">Manuel</button>
-            </div>
-          </div>
+        <div class="suzgec">
+          <input type="search" id="radarSearch" aria-label="İlanlarda ara" placeholder="Şirket, pozisyon ya da mail ara">
+          <select id="ilanDurum" aria-label="Duruma göre süz">
+            <option value="basvurulmamis">Başvurulmayanlar</option>
+            <option value="taslak">Maili hazır olanlar</option>
+            <option value="ilgilenmiyorum">İlgilenmediklerim</option>
+            <option value="tumu">Hepsi</option>
+          </select>
+          <select id="ilanKaynak" aria-label="Kaynağa göre süz"><option value="tumu">Bütün kaynaklar</option></select>
         </div>
-
-        <div id="opportunitiesList" class="opp-list"></div>
+        <div class="liste-ust">
+          <span class="small muted" id="ilanSayisi"></span>
+          <button class="btn btn-sm btn-outline hidden" id="btnBatchEmails">Eksik mail adreslerini ara</button>
+        </div>
+        <div id="opportunitiesList"></div>
+        <button class="btn btn-outline hidden" id="btnDahaFazla">Daha fazla göster</button>
       </section>
 
-      <!-- 4. BAŞVURULARIM -->
-      <section class="tab-panel" id="tab-applications">
+      <section class="tab-panel{{ ' active' if sayfa == 'basvurularim' }}" id="tab-basvurularim">
         <header class="page-head">
           <div>
-            <h1>4. Başvurularım</h1>
-            <p class="muted">Başvurduğun yerler. Giden mail, alıcı ve tarih kilitlidir; yalnız durumu ve notunu değiştirirsin.</p>
+            <h1>Başvurularım</h1>
+            <p class="muted">Başvurduğun yerler ve gelen cevaplar. "Mail kutumdan güncelle" hem gönderdiklerine hem gelenlere bakar; ret, görüşme daveti ya da kabul varsa durumu kendisi değiştirir.</p>
           </div>
           <div class="head-actions">
-            <a class="btn btn-outline hidden" id="appListLink" href="/basvuru">Hazır listeyi aç</a>
-            <button class="btn btn-outline" id="btnAppSync">Gmail'den güncelle</button>
+            <button class="btn btn-outline" id="btnAppSync">Mail kutumdan güncelle</button>
             <button class="btn btn-primary" id="btnAppManual">Başka yerden başvurdum</button>
           </div>
         </header>
-        <p class="small muted" id="appSyncText" role="status"></p>
+        <p class="small" id="appSyncText" role="status"></p>
         <div class="stats-grid" id="appStats"></div>
         <div class="toolbar card mt-16">
           <div class="row-gap wrap">
             <select id="appStatus" class="status-select" aria-label="Duruma göre süz">
               <option value="">Bütün durumlar</option>
               <option value="bekleyen">Yanıt bekleyen</option>
-              <option value="takip_gerekli">3 günü geçen</option>
-              <option value="yanit_geldi">Yanıt gelen</option>
+              <option value="takip_gerekli">Hatırlatma zamanı gelen</option>
+              <option value="yanit">Yanıt gelen</option>
               <option value="mulakat">Mülakat</option>
-              <option value="teklif">Teklif</option>
+              <option value="teklif">Kabul</option>
               <option value="red">Olumsuz</option>
             </select>
             <select id="appYol" class="status-select" aria-label="Başvuru yoluna göre süz">
@@ -444,227 +391,15 @@
         </div>
         <div id="applicationsList" class="opp-list"></div>
       </section>
-
-      <!-- 5. ÖZET & 7 GÜNLÜK SPRINT -->
-      <section class="tab-panel" id="tab-dashboard">
-        <header class="page-head">
-          <div>
-            <h1>5. Staj Sprinti Kontrol Paneli</h1>
-            <p class="muted">Başvuru temponu, takip zamanı gelen şirketleri ve gelen yanıtları tek ekrandan izle.</p>
-          </div>
-          <div class="head-actions">
-            <button class="btn btn-secondary" id="btnCheckReplies">Gelen Kutusunu Kontrol Et</button>
-            <a class="btn btn-outline" href="/api/export/csv">Excel / CSV İndir</a>
-          </div>
-        </header>
-
-        <div class="stats-grid" id="statsGrid">
-          <div class="stat-card"><span class="stat-label">Toplam Fırsat</span><strong id="stTotal">0</strong></div>
-          <div class="stat-card"><span class="stat-label">E-Posta Bulunan</span><strong id="stWithEmail">0</strong></div>
-          <div class="stat-card"><span class="stat-label">Hazır Taslak</span><strong id="stDrafts">0</strong></div>
-          <div class="stat-card accent"><span class="stat-label">Gönderilen Başvuru</span><strong id="stSent">0</strong></div>
-          <div class="stat-card warn"><span class="stat-label">Takip Zamanı Gelen</span><strong id="stFollowup">0</strong></div>
-          <div class="stat-card success"><span class="stat-label">Yanıt / Mülakat</span><strong id="stReplies">0</strong></div>
-        </div>
-
-        <div class="two-col">
-          <div class="card">
-            <h3>7 Günlük Staj Bulma Planı</h3>
-            <p class="muted small">Hedef: Haftada en az 40-60 nitelikli, kişiselleştirilmiş başvuru (açık ilan + teknopark İK e-postası).</p>
-            <div class="progress-wrap">
-              <div class="progress-bar"><div class="progress-fill" id="sprintProgressFill" style="width:0%"></div></div>
-              <span class="small" id="sprintProgressText">0 / 50 başvuru hedefi</span>
-            </div>
-            <ol class="sprint-steps">
-              <li><strong>Gün 1:</strong> 1. sekmeden CV'ni yükle, 2. sekmede otomatik dolan bilgileri ve önerileri onaylayıp Ana PDF CV'ni üret.</li>
-              <li><strong>Gün 1-2:</strong> 3. sekmeden LinkedIn + Teknopark taraması çalıştır, 3.8+ puanlı şirketlerin İK/info e-postalarını bul.</li>
-              <li><strong>Gün 2-5:</strong> Günde 10-15 şirkete (en iyilerine pozisyona özel CV üreterek) başvuru gönder veya `.eml`/Gmail taslaklarıyla yolla.</li>
-              <li><strong>Gün 5-7:</strong> 3 gün geçip yanıt gelmeyenlere tek tıkla kibar takip e-postası at, gelen yanıtları mülakata çevir.</li>
-            </ol>
-          </div>
-
-          <div class="card">
-            <h3>Hızlı Aksiyonlar</h3>
-            <div class="quick-list">
-              <button class="quick-item" onclick="switchTab('cv-upload')">
-                <strong>Yeni CV Yükle / Değiştir</strong>
-                <span>PDF veya Word CV yükleyip bilgileri yeniden çıkar</span>
-              </button>
-              <button class="quick-item" onclick="switchTab('profile')">
-                <strong>Profil ve AI Önerilerini İncele</strong>
-                <span>Önerileri onayla ve güncel PDF CV üret</span>
-              </button>
-              <button class="quick-item" onclick="switchTab('radar')">
-                <strong>Canlı İlan &amp; Teknopark Taraması</strong>
-                <span>LinkedIn, web ilanları ve teknopark şirketlerini ücretsiz tara</span>
-              </button>
-              <button class="quick-item" onclick="switchTab('settings')">
-                <strong>Arkadaşına Temiz Zip Gönder</strong>
-                <span>Kendi CV ve şifrelerini dışarıda bırakarak paylaşım paketi indir</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 6. GÖNDERİM, TAKİP AYARLARI & PAYLAŞIM -->
-      <section class="tab-panel" id="tab-settings">
-        <header class="page-head">
-          <div>
-            <h1>6. Gönderim Seçenekleri, Yapay Zeka ve Paylaşım</h1>
-            <p class="muted">İstersen hiçbir şifre vermeden taslaklarla ilerle; istersen kendi e-postanı bağlayıp tek tıkla gönder ve yanıtları takip et.</p>
-          </div>
-        </header>
-
-        <form id="settingsForm" class="two-col">
-          <div class="card form-stack">
-            <h3>E-Posta Gönderim ve Takip Tercihi</h3>
-            <label>Varsayılan Gönderim Yöntemi
-              <select name="send_mode" id="sendModeSelect">
-                <option value="draft">Şifre Vermeden Taslak Kullan (.eml + Gmail/Outlook Web + Kopyala)</option>
-                <option value="smtp">Kendi E-Postamla Doğrudan Gönder + Yanıt Takibi (SMTP / IMAP)</option>
-              </select>
-            </label>
-
-            <div class="info-box small">
-              <strong>Gmail için Uygulama Şifresi nasıl alınır?</strong><br>
-              1. Google Hesabım &gt; Güvenlik &gt; 2 Adımlı Doğrulama'yı aç.<br>
-              2. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener"><strong>Uygulama Şifreleri sayfasını aç</strong></a> ve "Staj Radarı" adıyla 16 haneli şifre oluştur.<br>
-              3. Normal Gmail şifreni değil, bu 16 haneli şifreyi aşağıya gir. Şifren yalnız kendi bilgisayarında saklanır.<br>
-              <a href="/rehber#adim-mail"><strong>Hiç bilmeyenler için adım adım anlatım</strong></a>
-            </div>
-
-            <div class="form-grid">
-              <label>Gönderici E-Posta (SMTP Kullanıcı)<input type="email" name="smtp_user" placeholder="seninmailin@gmail.com"></label>
-              <label>Uygulama Şifresi <span id="smtpPassBadge" class="small muted"></span><input type="password" name="smtp_password" placeholder="Boş bırakırsan mevcut şifre korunur"></label>
-              <label>SMTP Sunucu<input type="text" name="smtp_host" value="smtp.gmail.com"></label>
-              <label>SMTP Port<input type="number" name="smtp_port" value="587"></label>
-              <label>IMAP Sunucu (Yanıt Takibi)<input type="text" name="imap_host" value="imap.gmail.com"></label>
-              <label>IMAP Port<input type="number" name="imap_port" value="993"></label>
-              <label>Günlük Güvenli Gönderim Limiti<input type="number" name="daily_email_limit" value="25" min="1" max="60"></label>
-              <label>Takip Hatırlatma Süresi (Gün)<input type="number" name="followup_days" value="3" min="1" max="14"></label>
-            </div>
-
-            <div class="row-gap">
-              <button type="submit" class="btn btn-primary">Ayarları Kaydet</button>
-              <button type="button" class="btn btn-outline" id="btnTestEmail">Kendime Test E-Postası Gönder</button>
-            </div>
-          </div>
-
-          <div class="stack-col">
-            <div class="card form-stack">
-              <h3>İsteğe Bağlı Yapay Zeka Desteği</h3>
-              <p class="muted small">Tamamen isteğe bağlı! Kapalı bırakırsan dahili Türkçe şablon ve ayrıştırıcı ücretsiz olarak sorunsuz çalışır. Ücretsiz Gemini / Groq veya yerel Ollama eklersen CV ayrıştırma, öneriler ve e-postalar yapay zeka ile derinleşir.</p>
-              <label>Yapay Zeka Sağlayıcısı
-                <select name="ai_provider">
-                  <option value="none">Kapalı (Tamamen Ücretsiz Dahili Motor)</option>
-                  <option value="gemini">Google Gemini API (Ücretsiz Katman)</option>
-                  <option value="groq">Groq API (Ücretsiz Katman)</option>
-                  <option value="openai">OpenAI API</option>
-                  <option value="ollama">Yerel Ollama (Ücretsiz, Offline)</option>
-                </select>
-              </label>
-              <label>API Anahtarı <span id="aiKeyBadge" class="small muted"></span>
-                <input type="password" name="ai_api_key" id="settingsAiKey" placeholder="Boş bırakırsan mevcut anahtar korunur">
-              </label>
-              <label>Model Seçimi <span id="settingsModelHint" class="small muted"></span>
-                <div class="row-gap">
-                  <select name="ai_model" id="settingsAiModelSelect"></select>
-                  <button type="button" class="btn btn-sm btn-outline" id="btnSettingsFetchModels">Modelleri Getir</button>
-                </div>
-              </label>
-              <label>Ollama Adresi (Yalnız Ollama için)
-                <input type="text" name="ollama_url" value="http://127.0.0.1:11434">
-              </label>
-              <div class="row-gap wrap">
-                <a class="btn btn-sm btn-outline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini Anahtarı Al</a>
-                <a class="btn btn-sm btn-outline" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Anahtarı Al</a>
-                <a class="btn btn-sm btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Anahtarı</a>
-                <a class="btn btn-sm btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndir</a>
-              </div>
-            </div>
-
-            <div class="card">
-              <h3>Arkadaşlarına Paylaş &amp; Veri Yönetimi</h3>
-              <p class="muted small">Bu düğme senin CV, profil, başvuru ve şifre dosyalarını otomatik dışarıda bırakarak arkadaşlarına zipleyip gönderebileceğin tertemiz paketi indirir.</p>
-              <div class="row-gap mt-8 wrap">
-                <a class="btn btn-secondary" href="/api/share/clean-zip">Arkadaşıma Göndermek İçin Temiz Zip İndir</a>
-                <button type="button" class="btn btn-danger-outline" id="btnResetAll">Tüm Kişisel Verilerimi Sıfırla</button>
-              </div>
-            </div>
-          </div>
-        </form>
-      </section>
-    </main>
-  </div>
-
-  <!-- BAŞVURU & E-POSTA MODALI -->
-  <div id="mailModal" class="modal hidden">
-    <div class="modal-backdrop" onclick="closeMailModal()"></div>
-    <div class="modal-dialog">
-      <div class="modal-head">
-        <div>
-          <h2 id="modalTitle">Başvuru Hazırla</h2>
-          <p class="small muted" id="modalSubtitle"></p>
-        </div>
-        <button class="icon-btn" onclick="closeMailModal()">✕</button>
-      </div>
-
-      <div class="modal-body form-stack">
-        <div class="form-grid">
-          <label>Alıcı E-Posta Adresi
-            <input type="email" id="modalToEmail" placeholder="ik@sirket.com">
-          </label>
-          <label>Eklenecek Özgeçmiş (CV)
-            <select id="modalCvChoice">
-              <option value="auto">Otomatik (Pozisyona Özel CV varsa onu, yoksa Ana CV)</option>
-              <option value="master">Genel Ana CV (PDF)</option>
-              <option value="custom">Bu Pozisyona Özel CV (PDF)</option>
-            </select>
-          </label>
-          <label>E-Posta Dili
-            <select id="modalLang">
-              <option value="tr">Türkçe (Kısa &amp; Net)</option>
-              <option value="en">İngilizce (Global / İngilizce İlanlar)</option>
-            </select>
-          </label>
-        </div>
-
-        <div id="modalEmailPills" class="pill-row"></div>
-
-        <label>E-Posta Konusu
-          <input type="text" id="modalSubject">
-        </label>
-        <label>E-Posta Metni (~110 kelime yüksek dönüşlü format)
-          <textarea id="modalBody" rows="10"></textarea>
-        </label>
-        <div class="small muted" id="modalAttachmentInfo"></div>
-
-        <div class="send-options-box">
-          <div class="send-option-title">Gönderim Seçenekleri &amp; Çok Kanallı Takip</div>
-          <div class="row-gap wrap">
-            <button class="btn btn-primary" id="btnModalSendSmtp">Doğrudan Gönder (SMTP)</button>
-            <button class="btn btn-secondary" id="btnModalDownloadEml">Ekli CV'li .eml Taslak İndir</button>
-            <a class="btn btn-outline" id="btnModalGmail" target="_blank" rel="noopener">Gmail Web'de Aç</a>
-            <a class="btn btn-outline" id="btnModalOutlook" target="_blank" rel="noopener">Outlook Web'de Aç</a>
-            <button class="btn btn-outline" id="btnModalCopy">Metni Kopyala</button>
-            <button class="btn btn-outline" id="btnModalCopyLinkedin">LinkedIn Kısa Mesajı Kopyala</button>
-            <button class="btn btn-success-outline" id="btnModalMarkSent">Gönderildi İşaretle</button>
-          </div>
-          <p class="small muted mt-8" id="modalSendHint"></p>
-          <p class="small muted" style="margin:4px 0 0">İpucu: En yüksek yanıt oranı Salı-Çarşamba 09:00-11:30 arasıdır. 3 gün dönüş gelmezse tek bir kibar hatırlatma + LinkedIn kısa mesajı at.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-
+{% endblock %}
+{% block pencereler %}
   <!-- BAŞVURDUM MODALI -->
   <div id="applyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="applyTitle">
     <div class="modal-backdrop" onclick="closeApplyModal()"></div>
     <form class="modal-dialog apply-dialog form-stack" id="applyForm">
       <div class="modal-head">
         <h2 id="applyTitle">Başvurdum</h2>
-        <button type="button" class="icon-btn" onclick="closeApplyModal()" aria-label="Kapat">✕</button>
+        <button type="button" class="icon-btn" onclick="closeApplyModal()" aria-label="Kapat">&times;</button>
       </div>
       <div class="form-stack" id="applyNewFields">
         <label>Şirket<input type="text" id="applyCompany"></label>
@@ -690,15 +425,13 @@
     <div class="modal-dialog">
       <div class="modal-head">
         <div>
-          <h2 id="ivModalTitle">Mülakat Hazırlığı</h2>
+          <h2 id="ivModalTitle">Mülakat hazırlığı</h2>
           <p class="small muted" id="ivModalSubtitle"></p>
         </div>
-        <button class="icon-btn" onclick="closeInterviewModal()">✕</button>
+        <button class="icon-btn" onclick="closeInterviewModal()" aria-label="Kapat">&times;</button>
       </div>
       <div class="modal-body form-stack" id="ivModalBody"></div>
     </div>
   </div>
-
-  <script src="/static/app.js?v=9"></script>
-</body>
-</html>
+{% endblock %}
+{% block betik %}<script src="/static/app.js"></script>{% endblock %}
