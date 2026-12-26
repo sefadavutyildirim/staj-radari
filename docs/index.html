@@ -3,216 +3,411 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staj Radarı - Türkiye Odaklı Açık Kaynak Staj &amp; İş Başvuru Aracı</title>
+  <title>Staj Radarı: staj ilanını bulan, CV'ni ve mailini hazırlayan ücretsiz program</title>
+  <meta name="description" content="Kendi bilgisayarında çalışan ücretsiz staj başvuru programı. İlanları toplar ve puanlar, her alan için ayrı CV çıkarır, mailini yazar, yanıtları takip eder.">
+  <meta name="theme-color" content="#0f1b33">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='21.5' font-family='Arial' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3ESR%3C/text%3E%3C/svg%3E">
+  <link rel="preload" href="yazi/sg-latin.woff2" as="font" type="font/woff2" crossorigin>
   <style>
+    @font-face { font-family: "Schibsted Grotesk"; src: url(yazi/sg-latin-ext.woff2) format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0100-0130, U+0132-02BA, U+1E00-1E9F, U+20A0-20C0; }
+    @font-face { font-family: "Schibsted Grotesk"; src: url(yazi/sg-latin.woff2) format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2212; }
+
     :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --ink: #0f172a;
-      --muted: #475569;
-      --border: #e2e8f0;
-      --primary: #1d4ed8;
-      --primary-dark: #1e3a8a;
-      --accent: #0f766e;
-      --radius: 14px;
+      --lacivert: #0f1b33;
+      --metin: #33415c;
+      --mavi: #1d4ed8;
+      --gok: #e8eef8;
+      --cizgi: #cfd9ea;
+      --bal: #f4bf5f;
+      --kenar: clamp(20px, 4vw, 56px);
+      --bosluk: clamp(64px, 9vw, 128px);
+      color-scheme: light;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-      color: var(--ink);
-      background: var(--bg);
-      line-height: 1.6;
-    }
-    .hero {
-      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%);
-      color: #fff;
-      padding: 64px 20px 56px;
-      text-align: center;
-    }
-    .container { max-width: 1020px; margin: 0 auto; padding: 0 20px; }
-    .tag {
-      display: inline-block;
-      background: rgba(255,255,255,0.14);
-      border: 1px solid rgba(255,255,255,0.25);
-      padding: 5px 14px;
-      border-radius: 99px;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 16px;
-    }
-    .hero h1 { margin: 0 0 14px; font-size: clamp(28px, 5vw, 44px); line-height: 1.15; }
-    .hero p { max-width: 680px; margin: 0 auto 28px; color: #dbeafe; font-size: 17px; }
-    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 12px 22px; border-radius: 10px; font-weight: 700; font-size: 15px;
-      text-decoration: none; cursor: pointer; transition: transform .12s, background .15s;
-    }
-    .btn:hover { transform: translateY(-1px); }
-    .btn-white { background: #fff; color: #0f172a; }
-    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.3); }
-    .btn-primary { background: var(--primary); color: #fff; font-size: 13.5px; padding: 9px 14px; }
-    .btn-outline { background: #fff; color: var(--ink); border: 1px solid #cbd5e1; font-size: 13.5px; padding: 9px 14px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: #fff; color: var(--metin); font: 400 18px/1.6 "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif; }
+    h1, h2, h3 { color: var(--lacivert); margin: 0; text-wrap: balance; letter-spacing: -0.02em; }
+    h1 { font-size: clamp(38px, 5vw, 68px); font-weight: 800; line-height: 1.04; letter-spacing: -0.035em; }
+    h2 { font-size: clamp(30px, 3.6vw, 48px); font-weight: 800; line-height: 1.08; letter-spacing: -0.03em; }
+    h3 { font-size: clamp(23px, 2.1vw, 29px); font-weight: 750; line-height: 1.18; }
+    p { margin: 0; max-width: 62ch; text-wrap: pretty; }
+    p + p { margin-top: 14px; }
+    a { color: var(--mavi); text-underline-offset: 3px; }
+    img { display: block; max-width: 100%; height: auto; }
+    code { font: inherit; font-weight: 650; color: var(--lacivert); }
+    :focus-visible { outline: 3px solid var(--mavi); outline-offset: 3px; border-radius: 4px; }
+    .ic { max-width: 1240px; margin-inline: auto; padding-inline: var(--kenar); }
 
-    section { padding: 48px 0; }
-    h2 { font-size: 26px; margin: 0 0 10px; }
-    .sub { color: var(--muted); margin: 0 0 24px; font-size: 15.5px; }
+    [hidden] { display: none !important; }
+    .dugme { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 24px; border-radius: 10px; font-weight: 700; text-decoration: none; background: var(--mavi); color: #fff; }
+    .dugme:hover { background: #163fb0; }
+    .dugme.sade { background: none; color: var(--lacivert); box-shadow: inset 0 0 0 1.5px var(--cizgi); }
+    .dugme.sade:hover { box-shadow: inset 0 0 0 1.5px var(--lacivert); }
+    .dugme.kucuk { min-height: 44px; padding: 8px 18px; font-size: 16px; }
 
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px;
-      box-shadow: 0 2px 10px rgba(15,23,42,0.04);
-    }
-    .card h3 { margin: 0 0 8px; font-size: 17px; }
-    .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    /* Üst */
+    .ust { display: flex; align-items: center; gap: 28px; padding-block: 18px; }
+    .marka { display: flex; align-items: center; gap: 10px; margin-right: auto; font-weight: 800; font-size: 20px; letter-spacing: -0.02em; color: var(--lacivert); }
+    .marka span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: #2563eb; color: #fff; font-size: 14px; letter-spacing: 0; }
+    .ust nav { display: flex; gap: 26px; }
+    .ust nav a { color: var(--metin); text-decoration: none; font-size: 16px; font-weight: 550; padding-block: 10px; }
+    .ust nav a:hover { color: var(--mavi); }
 
-    .step-num {
-      width: 32px; height: 32px; border-radius: 9px;
-      background: #eff6ff; color: var(--primary);
-      display: grid; place-items: center; font-weight: 800; margin-bottom: 10px;
-    }
-    .badge {
-      display: inline-block; font-size: 12px; font-weight: 700;
-      padding: 3px 9px; border-radius: 99px; margin-bottom: 10px;
-    }
-    .badge.free { background: #ecfdf5; color: #047857; }
-    .badge.paid { background: #fffbeb; color: #b45309; }
+    .giris { padding-block: clamp(28px, 3.4vw, 48px) clamp(32px, 3.4vw, 48px); }
+    .giris > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px 48px; margin-top: clamp(20px, 2.2vw, 30px); }
+    .giris p { font-size: 19px; max-width: 50ch; }
+    .giris .dugmeler { margin-top: 0; }
+    .dugmeler { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .masa img { width: 100%; height: clamp(320px, 56vw, 820px); object-fit: cover; object-position: 50% 0; }
+    .altyazi { font-size: 15px; padding-top: 14px; }
 
-    .steps-ol { margin: 10px 0 16px; padding-left: 18px; font-size: 14px; color: var(--muted); }
-    .steps-ol li { margin-bottom: 5px; }
-    .note-box {
-      background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
-      border-radius: var(--radius); padding: 18px 20px; font-size: 14.5px; margin-top: 18px;
+    /* Elif'in yolu */
+    .yol { padding-top: var(--bosluk); }
+    .yol-giris { display: grid; gap: 18px; }
+    .adim { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 28px clamp(32px, 5vw, 80px); align-items: start; padding-top: clamp(56px, 7.5vw, 108px); }
+    .adim h3 { margin-bottom: 16px; }
+    .adim > div:first-child { position: sticky; top: 32px; }
+    .ekran { border: 1px solid var(--cizgi); border-radius: 12px; overflow: hidden; background: #f4f6fb; }
+    .ekran { display: block; }
+    .ekran img { width: 100%; }
+    .ekran.payli { padding: clamp(10px, 1.6vw, 20px); }
+
+    .secim { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .secim button { font: inherit; font-size: 16px; font-weight: 650; min-height: 44px; padding: 8px 18px; border-radius: 10px; border: 1.5px solid var(--cizgi); background: #fff; color: var(--lacivert); cursor: pointer; }
+    .secim button:hover { border-color: var(--lacivert); }
+    .secim button[aria-pressed="true"] { background: var(--lacivert); border-color: var(--lacivert); color: #fff; }
+    .cvler { position: relative; overflow: hidden; border-radius: 12px; background: var(--gok); aspect-ratio: 1 / .86; }
+    .cvler img { position: absolute; top: 5%; left: 4%; width: 82%; background: #fff; border-radius: 3px; box-shadow: 0 1px 2px rgb(15 27 51 / .18), 0 14px 34px rgb(15 27 51 / .16); transform-origin: 50% 0; transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+    .cvler img[data-sira="0"] { z-index: 3; }
+    .cvler img[data-sira="1"] { z-index: 2; transform: translate(6.5%, 2%) rotate(1.4deg); }
+    .cvler img[data-sira="2"] { z-index: 1; transform: translate(12.5%, 4%) rotate(3deg); }
+
+    /* Köprü */
+    .kopru { position: relative; margin-top: var(--bosluk); background: #a9a596; }
+    .kopru img { width: 100%; height: clamp(520px, 50vw, 760px); object-fit: cover; object-position: 50% 40%; }
+    .kopru .ic { position: absolute; inset: 0; display: flex; align-items: flex-end; padding-bottom: clamp(24px, 4vw, 56px); }
+    .kopru .kutu { max-width: 500px; background: #fff; border-radius: 12px; padding: clamp(22px, 2.6vw, 34px); }
+    .kopru h2 { font-size: clamp(26px, 2.8vw, 38px); margin-bottom: 14px; }
+
+    /* Görüşme */
+    .gorusme { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px clamp(32px, 5vw, 80px); align-items: center; padding-top: clamp(64px, 9vw, 128px); }
+    .gorusme img { border-radius: 12px; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 52% 50%; }
+    .gorusme h3 { margin-bottom: 16px; }
+    .sorular { margin: 28px 0 0; }
+    .sorular dt { font-weight: 700; color: var(--lacivert); font-size: 19px; line-height: 1.35; padding-top: 18px; border-top: 1px solid var(--cizgi); }
+    .sorular dd { margin: 6px 0 18px; font-size: 16.5px; max-width: 62ch; }
+
+    /* Bilgilerin */
+    .bilgi { background: var(--lacivert); color: #c9d4ea; margin-top: var(--bosluk); padding-block: var(--bosluk); }
+    .bilgi h2 { color: #fff; margin-bottom: 20px; }
+    .bilgi strong { color: #fff; }
+    .bilgi table { width: 100%; border-collapse: collapse; margin: clamp(32px, 4vw, 52px) 0; }
+    .bilgi th { text-align: left; font-size: 16px; font-weight: 550; padding: 0 24px 12px 0; }
+    .bilgi td { vertical-align: top; padding: 20px 24px 20px 0; border-top: 1px solid #33425f; }
+    .bilgi td:first-child { width: 38%; font-weight: 700; color: #fff; }
+    .bilgi td b { color: var(--bal); font-weight: 700; }
+    .bilgi .not { font-size: 16.5px; max-width: 78ch; }
+
+    /* Kurulum */
+    .kurulum { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 36px clamp(32px, 5vw, 80px); align-items: center; padding-top: var(--bosluk); }
+    .kurulum img { border-radius: 12px; width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 22% 50%; }
+    .kurulum ol { list-style: none; counter-reset: a; margin: 28px 0 0; padding: 0; }
+    .kurulum li { counter-increment: a; display: grid; grid-template-columns: 44px minmax(0, 1fr); padding-block: 18px; border-top: 1px solid var(--cizgi); }
+    .kurulum li::before { content: counter(a); font-size: 30px; font-weight: 800; line-height: 1.05; color: var(--mavi); }
+    .kurulum li strong { display: block; color: var(--lacivert); font-size: 20px; line-height: 1.3; margin-bottom: 4px; }
+
+    /* Açılan satırlar */
+    .liste { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 28px clamp(32px, 5vw, 80px); align-items: start; padding-top: var(--bosluk); }
+    .liste h2 { font-size: clamp(28px, 3vw, 40px); margin-bottom: 18px; }
+    details { border-top: 1px solid var(--cizgi); }
+    details:last-child { border-bottom: 1px solid var(--cizgi); }
+    summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 20px; gap: 6px 16px; align-items: center; padding: 18px 0; cursor: pointer; list-style: none; font-weight: 700; font-size: 19px; line-height: 1.35; color: var(--lacivert); text-wrap: balance; }
+    summary::-webkit-details-marker { display: none; }
+    summary:hover { color: var(--mavi); }
+    summary small { font-size: 16px; font-weight: 450; color: var(--metin); }
+    summary::after { content: ""; grid-column: 3; justify-self: end; width: 10px; height: 10px; margin-right: 4px; border: solid var(--mavi); border-width: 0 2.5px 2.5px 0; transform: translateY(-3px) rotate(45deg); transition: transform .2s; }
+    details[open] summary::after { transform: translateY(2px) rotate(-135deg); }
+    details > :not(summary) { margin: 0 0 20px; max-width: 62ch; }
+    details ol { padding-left: 22px; }
+    details li + li { margin-top: 6px; }
+    .kapanis { padding-bottom: var(--bosluk); }
+
+    footer { border-top: 1px solid var(--cizgi); padding: 28px var(--kenar); text-align: center; font-size: 15px; }
+
+    @media (max-width: 860px) {
+      .ust nav { display: none; }
+      .adim, .gorusme, .kurulum, .liste { grid-template-columns: minmax(0, 1fr); }
+      .adim > div:first-child { position: static; }
+      .gorusme img { aspect-ratio: 3 / 2; }
+      .kurulum img { aspect-ratio: 3 / 2; object-position: 0 50%; }
+      .kopru img { height: auto; aspect-ratio: 3 / 2; }
+      .kopru .ic { position: static; padding-block: 0; }
+      .kopru { background: none; }
+      .kopru .kutu { max-width: none; padding: 28px 0 0; border-radius: 0; }
+      .masa img { height: auto; }
     }
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 28px 20px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 13.5px;
+    @media (max-width: 620px) {
+      body { font-size: 17px; }
+      .kopru img { aspect-ratio: 1; }
+      .ekran.mail { background: #fff; padding: 14px 0 12px; }
+      .giris .dugmeler { flex: 1 1 100%; }
+      .giris p { font-size: 18px; }
+      .dugmeler .dugme { flex: 1 1 100%; }
+      .cvler { aspect-ratio: 1 / .98; }
+      .cvler img { width: 88%; left: 3%; }
+      .bilgi table, .bilgi tbody, .bilgi tr, .bilgi td { display: block; width: auto; }
+      .bilgi thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      .bilgi td { padding: 0 0 18px; border: 0; }
+      .bilgi td:first-child { width: auto; padding: 18px 0 4px; border-top: 1px solid #33425f; }
+      summary { grid-template-columns: minmax(0, 1fr) 20px; }
+      summary small { grid-column: 1; grid-row: 2; }
+      summary::after { grid-column: 2; grid-row: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, ::after { transition: none !important; }
     }
   </style>
 </head>
 <body>
-  <header class="hero">
-    <div class="container">
-      <div class="tag">Açık Kaynak · Yerel Çalışır · %100 Kişisel Veri Gizliliği</div>
-      <h1>Staj Radarı</h1>
-      <p>
-        CV'ni yükle, Harvard &amp; Google XYZ standartlarında önerileri onayla, LinkedIn, Youthall, Techcareer, Eleman.net, Yenibiriş ve İstanbul teknopark firmalarını ücretsiz tara; şirket İK e-postasını bulup başvurunu gönder ve takip et.
-      </p>
-      <div class="cta-row">
-        <a id="btnDownloadZip" class="btn btn-white" href="#kurulum">Ücretsiz İndir (ZIP)</a>
-        <a id="btnRepoLink" class="btn btn-ghost" href="#ai-rehberi">API Anahtarı Alma Rehberi</a>
+  <header>
+    <div class="ic ust">
+      <div class="marka"><span aria-hidden="true">SR</span>Staj Radarı</div>
+      <nav aria-label="Sayfa bölümleri">
+        <a href="#nasil">Nasıl çalışır</a>
+        <a href="#bilgilerin">Bilgilerin</a>
+        <a href="#kurulum">Kurulum</a>
+        <a href="#sorular">Sorular</a>
+      </nav>
+      <a class="dugme kucuk" data-zip href="#kurulum">İndir</a>
+    </div>
+    <div class="ic giris">
+      <h1>Staj ilanını bulur, CV'ni uyarlar, mailini yazar. Göndermek sende.</h1>
+      <div>
+        <p>Staj Radarı ücretsiz bir program. Kendi bilgisayarında çalışır. CV'n, şifren ve başvuruların bize gelmez.</p>
+        <div class="dugmeler">
+          <a id="btnDownloadZip" class="dugme" data-zip href="#kurulum">Ücretsiz indir (ZIP)</a>
+          <a class="dugme sade" href="#kurulum">Nasıl kurulur?</a>
+        </div>
       </div>
     </div>
+    <picture class="masa">
+      <source media="(max-width: 620px)" srcset="gorsel/masa-tel.webp" width="1000" height="866">
+      <img src="gorsel/masa.webp" width="2400" height="1147" fetchpriority="high" alt="Ahşap masada bir dizüstü bilgisayar. Ekranında Staj Radarı'nın puanlanmış staj ilanları açık.">
+    </picture>
+    <p class="ic altyazi">Dizüstündeki ekran programın kendisi. Elif ve bu sayfada gördüğün şirketler uydurma.</p>
   </header>
 
-  <main class="container">
-    <section id="ozellikler">
-      <h2>Neden Staj Radarı?</h2>
-      <p class="sub">Üniversite öğrencilerinin 1 haftada düzenli, yüksek dönüşlü staj başvurusu yapması için tek yerel panel.</p>
-      <div class="grid-3">
-        <div class="card">
-          <h3>1. Otomatik CV Okuma &amp; Harvard/XYZ</h3>
-          <p>Mevcut PDF/Word CV'ni yüklersin; tüm bilgilerin otomatik dolar. Google XYZ formülü ve ATS uyumluluğuna göre iyileştirme önerileri sunar, tek tıkla <strong>PDF + Word (.docx)</strong> üretir.</p>
-        </div>
-        <div class="card">
-          <h3>2. 5 Kanallı Ücretsiz Radar</h3>
-          <p>LinkedIn, Youthall, Techcareer, Eleman.net, Yenibiriş ve İstanbul Teknopark şirketlerini ücretsiz tarar; Türkçe/İngilizce eş anlamlılarla profiline göre 1-5 puanlar.</p>
-        </div>
-        <div class="card">
-          <h3>3. Şirket İK E-Postası, Taslak &amp; Mülakat</h3>
-          <p>Şirketin resmi sitesinden <code>staj@</code>, <code>ik@</code>, <code>info@</code> adreslerini bulup MX doğrulaması yapar. İster doğrudan gönder, ister ekli CV'li <code>.eml</code>/Gmail taslağı ve mülakat soruları üret.</p>
-        </div>
+  <main>
+    <section class="ic yol" id="nasil">
+      <div class="yol-giris">
+        <h2>Elif'in başvurusunu baştan sona izle</h2>
+        <p>Elif Örnek, Yönetim Bilişim Sistemleri 3. sınıfta. 30 iş günü zorunlu staj arıyor. Aşağıdaki CV'leri, maili ve soruları program onun bilgileriyle hazırladı. Yapay zeka bağlı değildi.</p>
       </div>
-    </section>
 
-    <section id="kurulum">
-      <h2>3 Adımda Bilgisayarında Çalıştır</h2>
-      <p class="sub">CV'n, şifren ve başvuruların kendi bilgisayarında kalır, bize hiçbir bilgi gelmez. Yapay zeka bağlarsan CV'nin metni, adın ve iletişim bilgilerin çıkarılarak yalnız seçtiğin yapay zekaya gider.</p>
-      <div class="grid-3">
-        <div class="card">
-          <div class="step-num">1</div>
-          <h3>Python 3.10+ Kontrolü</h3>
-          <p>Bilgisayarında Python yoksa <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> üzerinden indir ve kurulumda <strong>"Add Python to PATH"</strong> kutusunu işaretle.</p>
+      <div class="adim">
+        <div>
+          <h3>1. Bir CV yükler, her alan için ayrı CV alır</h3>
+          <p>Elif üç alan yazdı. Projeleri üç CV'de de aynı, sırası farklı. Veri CV'sinde satış raporu başta, yazılım CV'sinde randevu sitesi. CV'nde olmayan bir şey eklenmez.</p>
+          <p>Her biri PDF ve Word olarak çıkar. En çok beş alan yazabilirsin.</p>
         </div>
-        <div class="card">
-          <div class="step-num">2</div>
-          <h3>Projeyi İndir ve Çıkar</h3>
-          <p>Yukarıdaki <strong>Ücretsiz İndir (ZIP)</strong> düğmesiyle projeyi indirip masaüstünde bir klasöre çıkar.</p>
-        </div>
-        <div class="card">
-          <div class="step-num">3</div>
-          <h3>BASLAT.bat'a Çift Tıkla</h3>
-          <p>Windows'ta <code>BASLAT.bat</code> dosyasına çift tıkla (Mac/Linux'ta <code>./baslat.sh</code>). İlk açılışta paketler kurulur ve tarayıcı otomatik açılır.</p>
-        </div>
-      </div>
-      <div class="note-box">
-        <strong>Neden yerel çalışıyor?</strong> Staj Radarı canlı ilan ve şirket web sitesi taraması yaptığı, PDF/Word CV'leri bilgisayarında ürettiği ve bize ait bir sunucusu olmadığı için doğrudan kendi bilgisayarında (<code>http://127.0.0.1:8765</code>) çalışır.
-      </div>
-    </section>
-
-    <section id="ai-rehberi">
-      <h2>Yapay Zeka API Anahtarı Nasıl Alınır? (İsteğe Bağlı)</h2>
-      <p class="sub">Hiçbir anahtar girmeden de dahili ücretsiz Türkçe motorla tüm özellikler çalışır. Ücretsiz Gemini veya Groq eklersen CV önerileri, e-postalar ve mülakat hazırlığı yapay zeka ile güçlenir. Programın içindeki <strong>Başlangıç rehberi</strong> bu adımları hiç bilmeyen birine göre tek tek anlatır.</p>
-      <div class="grid-2">
-        <div class="card">
-          <span class="badge free">Ücretsiz Katman · Önerilen</span>
-          <h3>Google Gemini API</h3>
-          <ol class="steps-ol">
-            <li>Aşağıdaki düğmeyle Google AI Studio sayfasını aç ve Google hesabınla giriş yap.</li>
-            <li><strong>Create API key</strong> düğmesine basıp oluşan anahtarı kopyala.</li>
-            <li>Uygulamanın 1. sekmesindeki Hızlı AI kutusunda <strong>Google Gemini API</strong> seç, yapıştır ve Kaydet'e bas.</li>
-          </ol>
-          <a class="btn btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini API Sayfasını Aç &rarr;</a>
-        </div>
-
-        <div class="card">
-          <span class="badge free">Ücretsiz Katman · Çok Hızlı</span>
-          <h3>Groq API</h3>
-          <ol class="steps-ol">
-            <li>Groq Console anahtar sayfasını aç ve ücretsiz hesabınla giriş yap.</li>
-            <li><strong>Create API Key</strong> düğmesine basıp oluşan <code>gsk_...</code> anahtarını kopyala.</li>
-            <li>Uygulamada sağlayıcıyı <strong>Groq API</strong> seç, yapıştır ve Kaydet'e bas.</li>
-          </ol>
-          <a class="btn btn-primary" href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq API Sayfasını Aç &rarr;</a>
-        </div>
-
-        <div class="card">
-          <span class="badge free">%100 Ücretsiz · İnternetsiz</span>
-          <h3>Ollama (Kendi Bilgisayarında)</h3>
-          <ol class="steps-ol">
-            <li>Ollama uygulamasını bilgisayarına indirip kur.</li>
-            <li>Terminalde bir kez <code>ollama run llama3.2</code> çalıştır.</li>
-            <li>Uygulamada sağlayıcıyı <strong>Yerel Ollama</strong> seç ve Kaydet'e bas (API anahtarı gerekmez).</li>
-          </ol>
-          <a class="btn btn-outline" href="https://ollama.com/download" target="_blank" rel="noopener">Ollama İndirme Sayfasını Aç &rarr;</a>
-        </div>
-
-        <div class="card">
-          <span class="badge paid">İsteğe Bağlı · Ücretli</span>
-          <h3>OpenAI API &amp; Gmail Uygulama Şifresi</h3>
-          <ol class="steps-ol">
-            <li>OpenAI kullanmak istersen API Keys sayfasından <code>sk-...</code> anahtarı oluşturup <strong>OpenAI API</strong> seçeneğine gir.</li>
-            <li>Gmail'den doğrudan başvuru göndermek için 2 Adımlı Doğrulama açıp 16 haneli <strong>Uygulama Şifresi</strong> oluştur.</li>
-          </ol>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn btn-outline" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Keys</a>
-            <a class="btn btn-outline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Gmail Uygulama Şifresi</a>
+        <div>
+          <div class="secim" role="group" aria-label="Hangi CV öne gelsin">
+            <button type="button" aria-pressed="true" data-cv="veri">Veri Analizi</button>
+            <button type="button" aria-pressed="false" data-cv="yazilim">Yazılım</button>
+            <button type="button" aria-pressed="false" data-cv="is">İş Analizi</button>
+          </div>
+          <div class="cvler">
+            <img data-ad="veri" data-sira="0" src="gorsel/cv-veri.webp" width="1200" height="1154" loading="lazy" alt="Elif Örnek'in veri analizi CV'si. Projelerde Kantin Satış Raporu birinci sırada.">
+            <img data-ad="yazilim" data-sira="1" src="gorsel/cv-yazilim.webp" width="1200" height="1154" loading="lazy" alt="Elif Örnek'in yazılım CV'si. Projelerde Randevu Sitesi birinci sırada.">
+            <img data-ad="is" data-sira="2" src="gorsel/cv-is.webp" width="1200" height="1154" loading="lazy" alt="Elif Örnek'in iş analizi CV'si. Randevu Sitesi ve Kantin Satış Raporu ilk iki sırada.">
           </div>
         </div>
+      </div>
+
+      <div class="adim">
+        <div>
+          <h3>2. İlanları tek listede görür, puanına göre bakar</h3>
+          <p>LinkedIn, Youthall, Techcareer, Eleman.net, Yenibiriş ve Indeed ilanları teknopark şirketleriyle aynı listeye düşer. Program her birine 5 üzerinden puan verir ve nedenini altına yazar.</p>
+          <p>Şirketin sitesinde <code>staj@</code>, <code>ik@</code> ya da <code>info@</code> adresi varsa onu da bulur.</p>
+        </div>
+        <picture class="ekran payli">
+          <source media="(max-width: 620px)" srcset="gorsel/ilanlar-tel.webp" width="716" height="797">
+          <img src="gorsel/ilanlar.webp" width="1914" height="1263" loading="lazy" alt="Üç ilan kartı. Her kartta puan, kaynak, eşleşme nedenleri ve şirketin mail adresi yazıyor.">
+        </picture>
+      </div>
+    </section>
+
+    <section class="kopru">
+      <picture>
+        <source media="(max-width: 620px)" srcset="gorsel/kopru-tel.webp" width="900" height="1059">
+        <img src="gorsel/kopru.webp" width="2200" height="1100" loading="lazy" alt="Sabah trafiğinde Boğaz köprüsüne giren arabalar, arkada gökdelenler.">
+      </picture>
+      <div class="ic">
+        <div class="kutu">
+          <h2>Her sabah köprü geçmek istemiyorsan</h2>
+          <p>İstanbul'un Anadolu ve Avrupa yakasını ayrı seçersin. Kendi yakandaki ilan daha yüksek puan alır. Başka şehirdeysen 81 ilin hepsi listede.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ic">
+      <div class="adim">
+        <div>
+          <h3>3. Hazır maili okur, düzeltir, gönderir</h3>
+          <p>Veri ilanının mailine veri CV'si eklenir. Konuyu, metni ve CV'yi göndermeden önce değiştirebilirsin.</p>
+          <p>Sen gönder düğmesine basmadan hiçbir mail çıkmaz. Mail şifreni girmek istemezsen program maili taslak olarak hazırlar, kendi hesabından gönderirsin.</p>
+        </div>
+        <picture class="ekran mail">
+          <source media="(max-width: 620px)" srcset="gorsel/mail-tel.webp" width="716" height="1675">
+          <img src="gorsel/mail.webp" width="2016" height="1751" loading="lazy" alt="Başvuru kartı. Solda ilanın neden uygun olduğu, sağda alıcı, konu, mail metni ve eklenecek CV.">
+        </picture>
+      </div>
+
+      <div class="adim">
+        <div>
+          <h3>4. Kimin yanıt verdiğini tek ekranda görür</h3>
+          <p>Üç gün yanıt gelmeyen başvuru turuncu işaretlenir, yeniden yazma vaktin gelmiştir. Yanıt gelen yeşil olur. Örnek Enerji, Elif'i görüşmeye çağırmış.</p>
+          <p>Mail şifreni girdiysen yanıtlar gelen kutundan kendiliğinden işlenir. Şirketin formundan yaptığın başvuruları da listeye sen eklersin.</p>
+        </div>
+        <picture class="ekran payli">
+          <source media="(max-width: 620px)" srcset="gorsel/takip-tel.webp" width="716" height="808">
+          <img src="gorsel/takip.webp" width="1914" height="1522" loading="lazy" alt="Başvurular ekranı. Dört başvuru, biri takip bekliyor, biri görüşmeye çağırmış.">
+        </picture>
+      </div>
+
+      <div class="gorusme">
+        <img src="gorsel/gorusme.webp" width="1400" height="933" loading="lazy" alt="Ahşap masada karşılıklı oturan iki kişinin elleri, not defteri ve tablet.">
+        <div>
+          <h3>5. Görüşmeye sorularla hazırlanır</h3>
+          <p>Program her şirket için altı soru çıkarır, yanına nasıl cevap vereceğini yazar. Senin şirkete sorabileceğin üç soru da ekler. Elif'in listesinden üçü:</p>
+          <dl class="sorular">
+            <dt>CV'ndeki 'Randevu Sitesi' projesinde tam olarak hangi problemi çözdün?</dt>
+            <dd>Google XYZ kalıbıyla anlat: Hangi sorunu gördün (X), nasıl ölçtün/doğruladın (Y), hangi araç ve adımlarla çözdün (Z).</dd>
+            <dt>Neden özellikle Örnek Veri AŞ ile çalışmak istiyorsun?</dt>
+            <dd>Görüşme öncesi şirketin web sitesinden 1 ürününü veya son projesini incele ve buna somut atıf yap.</dd>
+            <dt>Staj süren, haftalık gün sayın ve okul sigorta durumun nasıl?</dt>
+            <dd>Net konuş: Bahar Dönemi, 30 iş günü ve SGK sigortam okul tarafından karşılanıyor.</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="bilgi" id="bilgilerin">
+      <div class="ic">
+        <h2>Bilgilerin nereye gidiyor?</h2>
+        <p>CV'n, şifren ve başvuruların kendi bilgisayarında kalır, bize hiçbir bilgi gelmez. Yapay zeka bağlarsan CV'nin metni, adın ve iletişim bilgilerin çıkarılarak yalnız seçtiğin yapay zekaya gider.</p>
+        <table>
+          <thead><tr><th scope="col">Ne</th><th scope="col">Nereye gider</th></tr></thead>
+          <tbody>
+            <tr><td>CV dosyan, başvuru listen, yapay zeka anahtarın, mail şifren</td><td><b>Hiçbir yere.</b> Bilgisayarında, programın klasöründe durur.</td></tr>
+            <tr><td>CV'nin metni ve başvurduğun ilanın bilgisi</td><td><b>Yalnız yapay zeka bağlarsan, seçtiğin yapay zekaya.</b> Gitmeden önce adın, telefonun, mail adresin, TC kimlik numaran ve LinkedIn, GitHub bağlantıların metinden çıkarılır. Sen adını yazıp kaydetmeden hiçbir metin gitmez.</td></tr>
+            <tr><td>Başvuru mailin ve ekindeki CV</td><td><b>Senin mail hesabından, seçtiğin şirkete.</b> Yalnız sen gönder düğmesine bastığında.</td></tr>
+            <tr><td>Aradığın pozisyon, şehir ve şirket adı</td><td><b>İlan sitelerine ve arama motoruna.</b> Adın gitmez.</td></tr>
+          </tbody>
+        </table>
+        <p class="not"><strong>Yapay zeka bağlamadan önce bil:</strong> Google, ücretsiz Gemini kullanımında gönderilen metinleri ürünlerini geliştirmek için kullanıyor, inceleme yapan kişiler de bunları okuyabiliyor. Program alışılmadık yazılmış bir numarayı kaçırabilir. Doğum tarihini, açık adresi, sağlık bilgisini ve referans kişilerin adlarını çıkarmaz. Bunlar CV'nde varsa yüklemeden önce sil.</p>
+      </div>
+    </section>
+
+    <section class="ic kurulum" id="kurulum">
+      <img src="gorsel/kurulum.webp" width="1400" height="933" loading="lazy" alt="Masada dizüstü bilgisayar kullanan biri. Ekranda Staj Radarı'nın başlangıç rehberi açık.">
+      <div>
+        <h2>Üç adımda kur</h2>
+        <ol>
+          <li><div><strong>Python'u kur</strong><a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> adresinden indir (3.10 ya da üstü). Kurulum penceresinde "Add Python to PATH" kutusunu işaretle.</div></li>
+          <li><div><strong>Staj Radarı'nı indir</strong>ZIP dosyasını masaüstünde bir klasöre çıkar.</div></li>
+          <li><div><strong>BASLAT.bat dosyasına çift tıkla</strong>Mac ve Linux'ta <code>./baslat.sh</code> çalıştır. İlk açılışta gereken paketler kurulur, sonra program tarayıcında açılır.</div></li>
+        </ol>
+        <p>Programın içindeki Başlangıç rehberi gerisini hiç bilmeyen birine göre tek tek anlatır.</p>
+        <div class="dugmeler">
+          <a class="dugme" data-zip href="#kurulum">Ücretsiz indir (ZIP)</a>
+          <a id="btnRepoLink" class="dugme sade" href="#ai-rehberi" hidden>GitHub deposunu aç</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ic liste" id="ai-rehberi">
+      <div>
+        <h2>Yapay zeka bağlamak istersen</h2>
+        <p>Zorunlu değil, program onsuz da çalışır. Bağlarsan CV önerilerini, mailleri ve görüşme sorularını hazır kalıp yerine yapay zeka yazar. Birini seçmen yeter.</p>
+      </div>
+      <div>
+        <details>
+          <summary>Google Gemini <small>Ücretsiz kotası var, önerilen</small></summary>
+          <ol>
+            <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> sayfasını aç, Google hesabınla gir.</li>
+            <li>"Create API key" düğmesine bas, çıkan anahtarı kopyala.</li>
+            <li>Programın 1. sekmesinde "Google Gemini API" seç, anahtarı yapıştır, kaydet.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Groq <small>Ücretsiz kotası var, hızlı</small></summary>
+          <ol>
+            <li><a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq Console</a> anahtar sayfasını aç, ücretsiz hesap oluştur.</li>
+            <li>"Create API Key" düğmesine bas, <code>gsk_</code> ile başlayan anahtarı kopyala.</li>
+            <li>Programda "Groq API" seç, anahtarı yapıştır, kaydet.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Ollama <small>Ücretsiz, metin bilgisayarından çıkmaz</small></summary>
+          <ol>
+            <li><a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> uygulamasını indirip kur.</li>
+            <li>Terminalde bir kez <code>ollama run llama3.2</code> çalıştır.</li>
+            <li>Programda "Yerel Ollama" seç, kaydet. Anahtar gerekmez.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>OpenAI <small>Ücretli</small></summary>
+          <ol>
+            <li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI anahtar sayfasında</a> <code>sk-</code> ile başlayan bir anahtar oluştur.</li>
+            <li>Programda "OpenAI API" seç, anahtarı yapıştır, kaydet. Kullandıkça OpenAI hesabından düşer.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Gmail uygulama şifresi <small>Mailleri programdan göndermek için</small></summary>
+          <ol>
+            <li>Google hesabında 2 Adımlı Doğrulama'yı aç.</li>
+            <li><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Uygulama Şifreleri</a> sayfasında 16 harflik bir şifre oluştur.</li>
+            <li>Programda mail adresinin yanına bu şifreyi yaz. Kendi Gmail şifreni yazma.</li>
+          </ol>
+        </details>
+      </div>
+    </section>
+
+    <section class="ic liste kapanis" id="sorular">
+      <h2>Sık sorulanlar</h2>
+      <div>
+        <details>
+          <summary>Gerçekten ücretsiz mi?</summary>
+          <p>Evet. Üyelik ve ödeme yok, kodu herkese açık. Yalnız OpenAI'yi seçersen kullandığın kadarını OpenAI'ye ödersin.</p>
+        </details>
+        <details>
+          <summary>Staj bulacağımı garanti ediyor mu?</summary>
+          <p>Hayır. Arama, CV ve mail işini üstünden alır. İlanın şartlarını ve son başvuru gününü kendin kontrol et.</p>
+        </details>
+        <details>
+          <summary>Telefondan kullanabilir miyim?</summary>
+          <p>Hayır, Windows, Mac ya da Linux bilgisayar gerekiyor.</p>
+        </details>
+        <details>
+          <summary>Benden habersiz mail gönderir mi?</summary>
+          <p>Hayır. Her maili tek tek açar, okur, gönder düğmesine kendin basarsın. Kendiliğinden giden mail yok.</p>
+        </details>
+        <details>
+          <summary>Arkadaşıma nasıl veririm?</summary>
+          <p>Bu sayfanın bağlantısını gönder. Kullandığın klasörü kopyalama, içinde CV'n ve şifren var.</p>
+        </details>
+        <details>
+          <summary>Silmek istersem ne yapacağım?</summary>
+          <p>Klasörü sil. CV'n, şifren ve başvuru listen de o klasörde durduğu için birlikte gider.</p>
+        </details>
       </div>
     </section>
   </main>
 
   <footer>
-    Staj Radarı · MIT Lisansı ile açık kaynak · Kişisel veriler yalnızca kullanıcının kendi bilgisayarında kalır.
+    Staj Radarı · MIT Lisansı ile açık kaynak · Bize hiçbir bilgi gelmez.
   </footer>
 
   <script>
@@ -220,15 +415,22 @@
       var host = window.location.hostname || "";
       var pathParts = (window.location.pathname || "").split("/").filter(Boolean);
       if (host.endsWith(".github.io") && pathParts.length >= 1) {
-        var owner = host.replace(".github.io", "");
-        var repo = pathParts[0];
-        var zipUrl = "https://github.com/" + owner + "/" + repo + "/archive/refs/heads/main.zip";
-        var repoUrl = "https://github.com/" + owner + "/" + repo;
-        document.getElementById("btnDownloadZip").href = zipUrl;
+        var repoUrl = "https://github.com/" + host.replace(".github.io", "") + "/" + pathParts[0];
+        document.querySelectorAll("[data-zip]").forEach(function (a) { a.href = repoUrl + "/archive/refs/heads/main.zip"; });
         var repoBtn = document.getElementById("btnRepoLink");
         repoBtn.href = repoUrl;
-        repoBtn.textContent = "GitHub Deposunu Aç";
+        repoBtn.hidden = false;
       }
+
+      var dugmeler = [].slice.call(document.querySelectorAll("[data-cv]"));
+      var cvler = [].slice.call(document.querySelectorAll(".cvler img"));
+      dugmeler.forEach(function (d) {
+        d.addEventListener("click", function () {
+          var sira = 1;
+          dugmeler.forEach(function (x) { x.setAttribute("aria-pressed", String(x === d)); });
+          cvler.forEach(function (c) { c.dataset.sira = c.dataset.ad === d.dataset.cv ? 0 : sira++; });
+        });
+      });
     })();
   </script>
 </body>

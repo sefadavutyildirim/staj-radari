@@ -4,7 +4,7 @@
 
 ## Neler Yapar?
 
-1. **1. Sekme - Özgeçmiş (CV) Yükle ve Otomatik Ayrıştır:** Mevcut PDF, Word (`.docx`) veya TXT özgeçmişini sürükle-bırak ile yüklersin; ad, iletişim, okul, bölüm, hedef roller, yetkinlikler, projeler ve deneyimler 2. sekmeye otomatik aktarılır.
+1. **1. Sekme - Özgeçmiş (CV) Yükle ve Otomatik Ayrıştır:** Mevcut PDF, Word (`.docx`) veya TXT özgeçmişini sürükle-bırak ile yüklersin; iletişim, okul, bölüm, hedef roller, yetkinlikler, projeler ve deneyimler 2. sekmeye otomatik aktarılır.
 2. **2. Sekme - Harvard / Jake's Resume + Google XYZ CV Merkezi:**
    - CV'ni otomatik eleme sistemleri (ATS) ve **Google XYZ başarı formülü** (`[X sonucunu], [Y ölçütüyle], [Z yöntemiyle] başardım`) açısından denetler.
    - Onay kutulu iyileştirme önerileri sunar; onayladıklarını uygular ve tek sütun, 1 sayfalık profesyonel dosya adlı **hem PDF hem Word (`.docx`)** CV üretir.
