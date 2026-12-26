@@ -338,6 +338,18 @@ def is_guessed_email(opportunity: dict[str, Any], to_email: str) -> bool:
     )
 
 
+def _kutuyu_ac(cfg: dict[str, Any]) -> imaplib.IMAP4_SSL:
+    """Mail kutusuna bağlanır. imaplib kendi başına sunucunun kimliğine bakmaz; şifre sahte sunucuya gitmesin diye burada baktırılır."""
+    host = (cfg.get("imap_host") or "imap.gmail.com").strip()
+    return imaplib.IMAP4_SSL(host, int(cfg.get("imap_port") or 993), ssl_context=ssl.create_default_context(), timeout=25)
+
+
+def _kutu_hatasi(exc: Exception) -> str:
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return "Bağlanılan sunucunun gerçekten mail şirketin olduğu doğrulanamadı, şifren gönderilmedi. Ortak bir internet ağındaysan kendi internetinle yeniden dene."
+    return str(exc)
+
+
 def _find_folder(mail: imaplib.IMAP4, isaret: str, varsayilan: str) -> str:
     """Klasör adı dile göre değişir; \\Drafts, \\Sent gibi işaretinden bulunur."""
     status, folders = mail.list()
@@ -380,8 +392,7 @@ def sync_sent_from_mailbox(gun: int = 30) -> dict[str, Any]:
         aranan.setdefault((_eslesme_anahtari(o["selected_email"]), " ".join(o["draft_subject"].split())), []).append(o)
     bulunan = []
     try:
-        host = (cfg.get("imap_host") or "imap.gmail.com").strip()
-        with imaplib.IMAP4_SSL(host, int(cfg.get("imap_port") or 993), timeout=25) as mail:
+        with _kutuyu_ac(cfg) as mail:
             mail.login(user, password)
             mail.select(_find_folder(mail, "Sent", "[Gmail]/Sent Mail"), readonly=True)
             tarih = imaplib.Time2Internaldate(datetime.now().timestamp() - gun * 86400)[1:12].strip()
@@ -419,7 +430,7 @@ def sync_sent_from_mailbox(gun: int = 30) -> dict[str, Any]:
                     bulunan.append(opp["id"])
         return {"ok": True, "found": bulunan}
     except Exception as exc:
-        return {"ok": False, "found": bulunan, "message": f"Mail kutunun Gönderilenler'i okunamadı: {exc}"}
+        return {"ok": False, "found": bulunan, "message": f"Mail kutunun Gönderilenler'i okunamadı: {_kutu_hatasi(exc)}"}
 
 
 def save_mailbox_draft(to_email: str, subject: str, body: str, attachment_path: str = "") -> dict[str, Any]:
@@ -435,15 +446,14 @@ def save_mailbox_draft(to_email: str, subject: str, body: str, attachment_path: 
     if not to_email.strip():
         del msg["To"]
     try:
-        host = (cfg.get("imap_host") or "imap.gmail.com").strip()
-        with imaplib.IMAP4_SSL(host, int(cfg.get("imap_port") or 993), timeout=25) as mail:
+        with _kutuyu_ac(cfg) as mail:
             mail.login(user, password)
             status, _ = mail.append(_find_folder(mail, "Drafts", "[Gmail]/Drafts"), "(\\Draft)", None, msg.as_bytes(policy=msg.policy.clone(linesep="\r\n")))
         if status != "OK":
             return {"ok": False, "message": "Taslak kaydedilemedi."}
         return {"ok": True, "message": "Taslak, CV ekli olarak mail kutunun Taslaklar'ına kondu."}
     except Exception as exc:
-        return {"ok": False, "message": f"Taslak kaydedilemedi: {exc}"}
+        return {"ok": False, "message": f"Taslak kaydedilemedi: {_kutu_hatasi(exc)}"}
 
 
 def _smtp_deliver(
@@ -737,8 +747,7 @@ def check_imap_replies() -> dict[str, Any]:
     try:
         ilk = max(datetime.fromisoformat(min(o["sent_at"] for o in takip)), datetime.now() - timedelta(days=90))
         tarih = imaplib.Time2Internaldate(ilk.timestamp())[1:12].strip()
-        host = (cfg.get("imap_host") or "imap.gmail.com").strip()
-        with imaplib.IMAP4_SSL(host, int(cfg.get("imap_port") or 993), timeout=25) as mail:
+        with _kutuyu_ac(cfg) as mail:
             mail.login(user, password)
             try:
                 zincir = _gonderdigim_mailler(mail, tarih, takip)
@@ -784,7 +793,7 @@ def check_imap_replies() -> dict[str, Any]:
         # Eskiden yeniye işlenir: "görüşelim"den sonra gelen ret, son söz olarak kalır
         yeni = [(opp, kayit) for opp, kayit in sorted(yeni, key=lambda x: x[1]["zaman"]) if _yaniti_isle(opp["id"], kayit)]
     except Exception as exc:
-        return {"ok": False, "matched": 0, "message": f"Gelen kutusu okunamadı: {exc}"}
+        return {"ok": False, "matched": 0, "message": f"Gelen kutusu okunamadı: {_kutu_hatasi(exc)}"}
     gercek = [(o, y) for o, y in yeni if y["sonuc"] != "otomatik"]
     mesaj = "yeni dönüş yok" if not gercek else f"{len(gercek)} yeni dönüş. " + ", ".join(f"{o['company_name']}: {y['etiket'].lower()}" for o, y in gercek[:6]) + (" ve diğerleri" if len(gercek) > 6 else "")
     if len(yeni) > len(gercek):

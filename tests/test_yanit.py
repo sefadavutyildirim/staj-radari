@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import email.utils
+import ssl
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -264,6 +265,20 @@ class KutuTest(Temel):
         mailer.check_imap_replies()
         self.assertEqual([self._durum(x) for x in (c, e, y)], [("yanit_geldi", "yanit")] * 3)
         self.assertEqual(self._durum(i), ("red", "red"))
+
+    def test_sifre_kimligi_dogrulanmayan_sunucuya_gitmez(self) -> None:
+        self._basvuru("Alfa")
+        o, _ = db.upsert_opportunity({"company_name": "Beta", "title": "Stajyer"})
+        db.update_opportunity(o["id"], {"status": "taslak", "selected_email": "ik@beta.example", "draft_subject": "Staj"})
+        cv = config.DATA_DIR / "cv.pdf"
+        cv.write_bytes(b"%PDF-1.4")
+        for is_ in (mailer.check_imap_replies, mailer.sync_sent_from_mailbox, lambda: mailer.save_mailbox_draft("ik@beta.example", "Staj", "Merhaba", str(cv))):
+            with patch.object(mailer.imaplib, "IMAP4_SSL", side_effect=ssl.SSLCertVerificationError("self-signed")) as ac:
+                sonuc = is_()
+            ayar = ac.call_args.kwargs["ssl_context"]
+            self.assertEqual((ayar.verify_mode, ayar.check_hostname), (ssl.CERT_REQUIRED, True))
+            self.assertFalse(sonuc["ok"])
+            self.assertIn("şifren gönderilmedi", sonuc["message"])
 
     def test_ilgilenmiyorum_suzgeci(self) -> None:
         self._basvuru("Alfa", status="red")

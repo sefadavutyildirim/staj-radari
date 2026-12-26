@@ -29,11 +29,22 @@ if not exist ".venv\Scripts\python.exe" (
         exit /b 1
     )
     ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>&1
+)
+
+rem Paket listesi degistiyse (yeni surum indirildiyse) paketler de yenilenir
+fc /b requirements.txt ".venv\kurulu-paketler.txt" >nul 2>&1
+if errorlevel 1 (
+    echo [1/2] Paketler kuruluyor, lutfen bekleyin...
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt
     if errorlevel 1 (
-        echo [HATA] Paketler kurulamadi. Internet baglantinizi kontrol edip tekrar deneyin.
-        pause
-        exit /b 1
+        echo [UYARI] Paketler kurulamadi ya da yenilenemedi. Internet baglantinizi kontrol edin.
+        ".venv\Scripts\python.exe" -c "import flask, requests, bs4, pypdf, docx, fpdf, dns, dotenv" >nul 2>&1
+        if errorlevel 1 (
+            pause
+            exit /b 1
+        )
+    ) else (
+        copy /y requirements.txt ".venv\kurulu-paketler.txt" >nul
     )
 )
 
